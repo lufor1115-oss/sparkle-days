@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.6.1';
+const VERSION = 'v1.6.2';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -1955,6 +1955,15 @@ async function boot() {
   await DB.open();
   S.settings = await DB.get('kv', 'settings');
   S.lib = await DB.get('kv', 'lib'); credit();
+  // 정리: v1.6.0 이전에 계절 배경 압축 파일이 '장'으로 잘못 들어간 경우 자동으로 빼기 (배경 그림은 앱에 들어 있음)
+  if (S.lib && S.lib.chapters && S.lib.chapters.some(c => /seasonal|background/i.test(c.title || c.dirKey || ''))) {
+    for (const c of S.lib.chapters.filter(c => /seasonal|background/i.test(c.title || c.dirKey || ''))) {
+      for (const k of c.photos) await DB.del('blobs', k);
+      S.lib.photos = Math.max(0, S.lib.photos - c.photos.length);
+    }
+    S.lib.chapters = S.lib.chapters.filter(c => !/seasonal|background/i.test(c.title || c.dirKey || ''));
+    await DB.put('kv', 'lib', S.lib);
+  }
   if (!S.settings || !S.lib) openSetup(false); else { try { await pickHomeBg(); setBg('home'); FX.snow = .6; } catch (e) {} showStart(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

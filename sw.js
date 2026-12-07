@@ -1,5 +1,5 @@
 /* 오프라인 실행용 캐시 — 앱 파일만 저장합니다 (사진은 IndexedDB) */
-const CACHE = 'sparkle-v1.6.1';
+const CACHE = 'sparkle-v1.6.2';
 const FILES = [
   "./",
   "assets/bg/ch1.jpg",
@@ -56,7 +56,8 @@ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Pr
 // 인터넷이 되면 항상 최신 파일, 안 되면 저장해 둔 파일
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
-  e.respondWith(fetch(e.request).then(r => {
+  // 브라우저 임시 저장(최대 10분)을 건너뛰고 서버에 새 버전이 있는지 매번 확인
+  e.respondWith(fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(r => {
     if (r && r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request, { ignoreSearch: true })));
