@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.5.0';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -82,6 +82,11 @@ const L = {
   e06:'메리 크리스마스, {이름}아!',
   r06:'이건 언제 간 거였지? {이름}이는 기억나?',
   n01:'여기는 {이름}이네 동네! 어디 가 볼까?',
+  hiS_봄:'벚꽃이 활짝 피었어! {이름}아, 봄이 왔나 봐~',
+  hiS_여름:'오늘 덥지? 반짝이가 시원한 눈꽃 바람을 가져왔어!',
+  hiS_가을:'알록달록 단풍이 예쁘다~ {이름}이는 무슨 색이 좋아?',
+  hiS_겨울:'하얀 눈이 펑펑! {이름}이는 눈사람 만들어 봤어?',
+  hiS_생일:'{이름}아, 생일 축하해! 반짝이가 축하하러 날아왔어!',
   f00:'{이름}이 찾기 놀이 하자!',
   f01:'이 사진에서 {이름}이는 어디 있을까? 콕 눌러 봐!',
   f02:'찾았다! 여기 있었네~',
@@ -93,6 +98,7 @@ const KID = { p01:'깜짝', p02:'기쁨', p03:'궁금', p04:'놀람', p05:'깜�
   g01:'깜짝', g02:'신남', r01:'기쁨', r02:'궁금', r03:'기쁨', r04:'신남', r05:'신남', r06:'궁금', t03:'놀람', t04:'궁금', y01:'궁금', place:'신남',
   h01:'궁금', h02:'궁금', a01:'기쁨', newp:'깜짝', memo:'기쁨', go0:'기쁨', go1:'신남', go2:'깜짝', n01:'신남',
   hi1:'기쁨', hi2:'신남', hi3:'궁금', hi4:'놀람', hiM:'기쁨', hiA:'궁금', hiE:'궁금', hiGap:'놀람', hiNew:'깜짝', hiX:'신남', h03:'궁금',
+  hiS_봄:'기쁨', hiS_여름:'신남', hiS_가을:'궁금', hiS_겨울:'궁금', hiS_생일:'신남',
   f00:'신남', f01:'궁금', f02:'신남', f03:'기쁨', f04:'신남',
   e01:'기쁨', e02:'슬픔', e03:'슬픔', e04:'기쁨', e05:'기쁨', e06:'신남' };
 /* 표정 이름 → 찾아볼 파일 이름 순서 (표정 폴더에 있는 것 중 앞에서부터) */
@@ -177,7 +183,8 @@ async function blobUrl(key) {
    사진 압축 파일 불러오기
    ============================================================= */
 const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp)$/i, AUD_EXT = /\.(mp3|m4a|aac|ogg|wav)$/i, VID_EXT = /\.(mp4|m4v|mov|webm)$/i;
-const RESERVED = ['표정', '여행', '목소리', '소리'];
+const RESERVED = ['표정', '여행', '목소리', '소리', '배경'];
+const BG_SLOTS = ['봄', '여름', '가을', '겨울', '크리스마스', '생일'];
 const ROOTS = s => /^\d+/.test(s) || RESERVED.includes(s);
 /** 사진 촬영일(EXIF) 읽기 — 없으면 '' */
 async function photoDate(blob) {
@@ -265,9 +272,9 @@ function decodeName(bytes) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); }
   catch (e) { return new TextDecoder('euc-kr').decode(u8); }
 }
-async function shrinkImage(blob, keepAlpha = false, exprName = '') {
+async function shrinkImage(blob, keepAlpha = false, exprName = '', maxSide = 1600) {
   const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-  const max = keepAlpha ? 1000 : 1600, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const max = keepAlpha ? 1000 : maxSide, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d'); g.drawImage(bmp, 0, 0, w, h); bmp.close && bmp.close();
@@ -336,6 +343,10 @@ async function importZip(files, onProg, { merge = false } = {}) {
         const top = dir[0];
         let target = null;
         if (top === '표정') { if (!isVid) target = { kind: 'expr', name: base.trim() }; }
+        else if (top === '배경' && dir.length >= 2) {
+          const slot = BG_SLOTS.find(x => dir[1].includes(x)), tag = (dir.slice(2).join('/') + '/' + base);
+          if (slot && !isVid) target = { kind: 'bg', slot, time: /밤|저녁|night/i.test(tag) ? '밤' : /낮|아침|day/i.test(tag) ? '낮' : '', name: dir.slice(1).join('/') + '/' + base };
+        }
         else if (top === '여행' && dir.length >= 3) {
           const region = dir[1].includes('해외') ? '해외' : '국내', sp = splitPlace(dir[2]), year = (dir[3] || '').replace(/[^0-9]/g, '');
           target = { kind: 'trip', region, place: sp.name, at: sp.at, year, dirKey: dir.join('/') };
@@ -355,7 +366,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
           key = await storeVideo(lib, new Blob([raw], { type: /\.webm$/i.test(f) ? 'video/webm' : 'video/mp4' }), 'vd:' + (n++));
         } else {
           const date = target.kind === 'chapter' ? await photoDate(raw) : '';
-          const small = await shrinkImage(raw, target.kind === 'expr' && /\.(png|webp)$/i.test(f), target.kind === 'expr' ? target.name : '');
+          const small = await shrinkImage(raw, target.kind === 'expr' && /\.(png|webp)$/i.test(f), target.kind === 'expr' ? target.name : '', target.kind === 'bg' ? 2048 : 1600);
           if (target.kind === 'expr') { lib.cutouts = lib.cutouts || {}; if (small.cutout) lib.cutouts[target.name] = true; else delete lib.cutouts[target.name]; }
           key = 'ph:' + (n++);
           await DB.put('blobs', key, small);
@@ -363,6 +374,10 @@ async function importZip(files, onProg, { merge = false } = {}) {
           if (date) target.date = date;
         }
         if (target.kind === 'expr') lib.expressions[target.name] = key;
+        else if (target.kind === 'bg') {
+          const arr = ((lib.bgs = lib.bgs || {})[target.slot] = (lib.bgs[target.slot] || []).filter(b => b.n !== target.name));
+          arr.push({ k: key, t: target.time, n: target.name }); added.bgs = (added.bgs || 0) + 1; continue;
+        }
         else if (target.kind === 'chapter') {
           if (!chMap.has(target.ckey)) chMap.set(target.ckey, { key: target.ckey, order: target.order, title: target.title, memo: '', photos: [], first: '' });
           const c = chMap.get(target.ckey); c.photos.push(key); if (target.date && (!c.first || target.date < c.first)) c.first = target.date; if (!c.memo && memos.get(target.dirKey)) c.memo = memos.get(target.dirKey);
@@ -396,7 +411,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   lib.places.sort((a, b) => (a.first || '9').localeCompare(b.first || '9'));
   lib.nextId = n;
   if (added.photos > 0 && (merge || prevKeys.size > 0)) lib.announceNew = true;   // 다음에 반짝이가 "새 사진이 생겼네!"
-  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums] };
+  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0 };
   await DB.put('kv', 'lib', lib);
   return lib;
 }
@@ -568,9 +583,47 @@ function pause(ms) {
    배경
    ============================================================= */
 let bgFlip = false, bgTween = null;
+/* ---- 계절 배경: 달·시간에 맞는 배경을 '배경' 폴더에서 무작위로 (없으면 기본 겨울밤) ---- */
+function seasonNow(d = new Date()) {
+  const m = d.getMonth() + 1;
+  return m >= 3 && m <= 5 ? '봄' : m >= 6 && m <= 8 ? '여름' : m >= 9 && m <= 11 ? '가을' : '겨울';
+}
+function isBirthdayWeek(d = new Date()) {
+  if (!S.settings || !S.settings.birth) return false;
+  const [, bm, bd] = S.settings.birth.split('-').map(Number);
+  const b = new Date(d.getFullYear(), bm - 1, bd), diff = Math.round((b - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return diff >= -3 && diff <= 3;
+}
+/** 이번 방문의 집 배경 고르기 → S.home = { url, slot, particle } */
+async function pickHomeBg() {
+  const now = new Date(), h = now.getHours(), time = h >= 6 && h < 18 ? '낮' : '밤';
+  const bgs = (S.lib && S.lib.bgs) || {}, season = seasonNow(now);
+  const order = [];
+  if (isBirthdayWeek(now)) order.push('생일');
+  if (now.getMonth() === 11) order.push('크리스마스');
+  order.push(season);
+  let slot = null, list = [];
+  // 기본 겨울밤 그림은 겨울·크리스마스의 '밤' 그림으로 계속 섞여 나옴
+  const NIGHT = { k: 'builtin:night', t: '밤', u: 'assets/bg/night.jpg' };
+  for (const sl of order) {
+    const own = bgs[sl] || []; if (!own.length) continue;
+    const all = (sl === '겨울' || sl === '크리스마스') ? [...own, NIGHT] : own;
+    const fit = all.filter(b => !b.t || b.t === time);
+    slot = sl; list = fit.length ? fit : all; break;
+  }
+  if (!slot) { S.home = { url: 'assets/bg/night.jpg', slot: '기본', season: '겨울', particle: 'snow' }; return; }
+  const last = S.home && S.home.key, pool = list.length > 1 ? list.filter(b => b.k !== last) : list;
+  const pick = pool[Math.floor(rand(0, pool.length))];
+  const sea = slot === '봄' || slot === '여름' || slot === '가을' ? slot : '겨울';
+  S.home = { url: pick.u || await blobUrl(pick.k), key: pick.k, slot, season: sea, time,
+    particle: sea === '봄' ? 'petal' : sea === '여름' ? (time === '밤' ? 'firefly' : 'mote') : sea === '가을' ? 'leaf' : 'snow' };
+}
 function setBg(name, shade = '') {
   const cur = bgFlip ? $('bgB') : $('bgA'), nxt = bgFlip ? $('bgA') : $('bgB'); bgFlip = !bgFlip;
-  nxt.style.backgroundImage = name ? `url(assets/bg/${name}.jpg)` : 'none';
+  const home = name === 'home' || name === 'night';
+  FX.mode = home && S.home ? S.home.particle : 'snow';
+  const url = home ? ((S.home && S.home.url) || 'assets/bg/night.jpg') : name ? `assets/bg/${name}.jpg` : '';
+  nxt.style.backgroundImage = url ? `url(${url})` : 'none';
   if (bgTween) bgTween.kill();
   gsap.killTweensOf(nxt);
   gsap.fromTo(nxt, { scale: 1.18, x: 0, y: '2vh' }, { scale: 1, y: 0, duration: 1.8 / SPEED, ease: 'power2.out', onComplete: () => {
@@ -582,7 +635,8 @@ function setBg(name, shade = '') {
    눈·반짝이 효과 (캔버스)
    ============================================================= */
 const FX = {
-  c: null, g: null, flakes: [], near: [], sparks: [], snow: 0,
+  c: null, g: null, flakes: [], near: [], sparks: [], snow: 0, mode: 'snow',
+  LEAF: ['#e8743b', '#d9502e', '#f2b134', '#c8662b', '#b9442a'], PETAL: ['#f7b6c8', '#fbd3df', '#f4a3bb', '#fde4ea'],
   newNear(any) { return { x: rand(0, innerWidth), y: any ? rand(0, innerHeight) : -40, r: rand(7, 15), vy: rand(1.6, 2.8), ph: rand(0, 6.28), o: rand(.18, .35) }; },
   init() {
     this.c = $('fx'); this.g = this.c.getContext('2d'); this.resize(); addEventListener('resize', () => this.resize());
@@ -591,7 +645,7 @@ const FX = {
     const loop = () => { this.draw(); requestAnimationFrame(loop); }; requestAnimationFrame(loop);
   },
   resize() { const d = Math.min(devicePixelRatio || 1, 2); this.c.width = innerWidth * d; this.c.height = innerHeight * d; this.c.style.width = '100%'; this.c.style.height = '100%'; this.g.setTransform(d, 0, 0, d, 0, 0); },
-  newFlake(any) { return { x: rand(0, innerWidth), y: any ? rand(0, innerHeight) : -10, r: rand(1.2, 3.8), vy: rand(0.4, 1.3), ph: rand(0, 6.28), o: rand(0.4, 0.9) }; },
+  newFlake(any) { return { x: rand(0, innerWidth), y: any ? rand(0, innerHeight) : -10, r: rand(1.2, 3.8), vy: rand(0.4, 1.3), ph: rand(0, 6.28), o: rand(0.4, 0.9), rot: rand(0, 6.28), vr: rand(-.03, .03), ci: Math.floor(rand(0, 5)) }; },
   burst(x, y, n = 26, hue = 48) {
     for (let i = 0; i < n; i++) { const a = rand(0, 6.28), v = rand(1.5, 6); this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, life: 1, r: rand(2, 5), hue: hue + rand(-15, 15) }); }
   },
@@ -599,14 +653,36 @@ const FX = {
   star(g, x, y, r) { g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? r * .35 : r; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); g.fill(); },
   draw() {
     const g = this.g; g.clearRect(0, 0, innerWidth, innerHeight);
-    const count = Math.floor(this.flakes.length * this.snow);
+    const md = this.mode, H = innerHeight, W = innerWidth;
+    const count = Math.floor(this.flakes.length * this.snow * (md === 'snow' ? 1 : md === 'firefly' ? .28 : md === 'mote' ? .3 : .38));
     g.fillStyle = '#fff';
     for (let i = 0; i < count; i++) {
-      const f = this.flakes[i]; f.y += f.vy; f.ph += 0.01; f.x += Math.sin(f.ph) * 0.4;
-      if (f.y > innerHeight + 10) Object.assign(f, this.newFlake(false));
-      g.globalAlpha = f.o; g.beginPath(); g.arc(f.x, f.y, f.r, 0, 6.283); g.fill();
+      const f = this.flakes[i];
+      if (md === 'snow') {
+        f.y += f.vy; f.ph += 0.01; f.x += Math.sin(f.ph) * 0.4;
+        if (f.y > H + 10) Object.assign(f, this.newFlake(false));
+        g.globalAlpha = f.o; g.fillStyle = '#fff'; g.beginPath(); g.arc(f.x, f.y, f.r, 0, 6.283); g.fill(); continue;
+      }
+      if (md === 'petal' || md === 'leaf') {   // 꽃잎·낙엽: 흔들리며 빙글빙글
+        f.y += f.vy * (md === 'leaf' ? 1.1 : .8); f.ph += 0.018; f.x += Math.sin(f.ph) * (md === 'leaf' ? 1.3 : 1.0) + .25; f.rot += f.vr * 1.6;
+        if (f.y > H + 20 || f.x > W + 30) { Object.assign(f, this.newFlake(false)); if (Math.random() < .4) { f.x = -20; f.y = rand(0, H * .6); } }
+        const k = (md === 'leaf' ? 3.4 : 2.9) * f.r + 4;
+        g.save(); g.translate(f.x, f.y); g.rotate(f.rot); g.scale(1, .55 + .45 * Math.abs(Math.sin(f.ph * 2)));
+        g.globalAlpha = .85; g.fillStyle = md === 'leaf' ? this.LEAF[f.ci % 5] : this.PETAL[f.ci % 4];
+        g.beginPath();
+        if (md === 'leaf') { g.moveTo(-k, 0); g.quadraticCurveTo(0, -k * .8, k, 0); g.quadraticCurveTo(0, k * .8, -k, 0); }
+        else { g.moveTo(0, -k * .5); g.bezierCurveTo(k * .9, -k * .7, k * .9, k * .5, 0, k * .6); g.bezierCurveTo(-k * .9, k * .5, -k * .9, -k * .7, 0, -k * .5); }
+        g.fill(); g.restore(); continue;
+      }
+      // 여름: 낮에는 햇살 알갱이가 천천히 떠오르고, 밤에는 반딧불이가 반짝반짝
+      f.ph += md === 'firefly' ? .03 : .01; f.y -= f.vy * (md === 'firefly' ? .25 : .35); f.x += Math.sin(f.ph * 1.3) * (md === 'firefly' ? .8 : .4);
+      if (f.y < -20) { Object.assign(f, this.newFlake(true)); f.y = H + 10; }
+      const glow = md === 'firefly' ? .35 + .65 * Math.max(0, Math.sin(f.ph * 2.2)) : .5, rr = f.r * (md === 'firefly' ? 3.2 : 4);
+      const gr = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, rr);
+      gr.addColorStop(0, md === 'firefly' ? `rgba(236,255,140,${glow})` : `rgba(255,246,200,${glow * .8})`); gr.addColorStop(1, 'rgba(255,240,150,0)');
+      g.globalAlpha = 1; g.fillStyle = gr; g.beginPath(); g.arc(f.x, f.y, rr, 0, 6.283); g.fill();
     }
-    const nc = Math.floor(this.near.length * this.snow);
+    const nc = md === 'snow' ? Math.floor(this.near.length * this.snow) : 0;
     for (let i = 0; i < nc; i++) { // 화면 가까이 지나가는 흐린 눈송이 (깊이감)
       const f = this.near[i]; f.y += f.vy; f.ph += .012; f.x += Math.sin(f.ph) * .9;
       if (f.y > innerHeight + 40) Object.assign(f, this.newNear(false));
@@ -1493,20 +1569,39 @@ async function epilogue() {
    ============================================================= */
 /* 두 번째 방문부터: 짧은 인사(돌려 가며) → 바로 추억 상자 */
 async function greeting(v) {
-  clearStage(); setBg('night'); FX.snow = .8;
-  Elf.place(1.05, 0.1); Elf.setPose('fly'); Elf.show();
-  await pause(500);
-  await Elf.fly(0.4, 0.3, { dur: 2.6, end: 'wave' });
-  FX.burst(innerWidth * .5, innerHeight * .4, 40); Sound.sfx('sparkle');
+  clearStage(); setBg('home'); FX.snow = .8;
+  // 등장 방법 3가지 중 하나 (지난번과 다르게)
+  const ways = ['fly', 'pop', 'peek'].filter(w => w !== v.lastWay), way = ways[Math.floor(rand(0, ways.length))]; v.lastWay = way;
+  if (way === 'fly') {
+    Elf.place(1.05, 0.1); Elf.setPose('fly'); Elf.show();
+    await pause(500);
+    await Elf.fly(0.4, 0.3, { dur: 2.6, end: 'wave' });
+    FX.burst(innerWidth * .5, innerHeight * .4, 40); Sound.sfx('sparkle');
+  } else if (way === 'pop') {   // 반짝 하고 나타나기
+    Elf.place(0.4, 0.3); Elf.setPose('cheer'); await pause(400);
+    const c = { x: innerWidth * .4 + Elf.size() * .5, y: innerHeight * .3 + Elf.size() * .5 };
+    for (let k = 0; k < 3; k++) { FX.burst(c.x + rand(-60, 60), c.y + rand(-60, 60), 24); Sound.sfx('sparkle'); await pause(260); }
+    Elf.show(); gsap.fromTo('#elfWrap', { scale: 0, rotation: -30 }, { scale: 1, rotation: 0, duration: .7 / SPEED, ease: 'back.out(2.2)' });
+    FX.burst(c.x, c.y, 60); await pause(700); Elf.setPose('wave');
+  } else {   // 아래에서 빼꼼
+    Elf.place(0.42, 1.02); Elf.setPose('surprise'); Elf.show(); await pause(400);
+    gsap.to('#elfWrap', { y: innerHeight * .78, duration: .6 / SPEED, ease: 'power2.out' }); await pause(1100);
+    gsap.to('#elfWrap', { y: innerHeight * .86, duration: .35 / SPEED, ease: 'power2.in' }); await pause(500);
+    Elf.place(0.42, 1.02); await Elf.fly(0.4, 0.3, { dur: 1.2, pose: 'cheer', end: 'wave', arc: .02 });
+    FX.burst(innerWidth * .5, innerHeight * .4, 40); Sound.sfx('sparkle');
+  }
   const now = new Date(), h = now.getHours(), md = (now.getMonth() + 1) * 100 + now.getDate();
   const gap = v.last ? Math.floor((Date.now() - v.last) / 86400000) : 0;
   let id;
   if (S.lib.announceNew) { id = 'hiNew'; S.lib.announceNew = false; DB.put('kv', 'lib', S.lib); }
   else if (md === 1224 || md === 1225) id = 'hiX';
+  else if (isBirthdayWeek(now) && v.lastGreet !== 'hiS_생일') id = 'hiS_생일';
   else if (gap >= 3) id = 'hiGap';
   else {
     const timeLine = h >= 5 && h < 11 ? 'hiM' : h >= 11 && h < 18 ? 'hiA' : 'hiE';
     const pool = ['hi1', 'hi2', 'hi3', 'hi4', timeLine].filter(x => x !== v.lastGreet);
+    // 계절 인사: 그 계절 배경을 넣어 두었을 때만(배경과 말이 어긋나지 않게), 생일 주간에는 생일 인사
+    if (S.home && S.home.slot === S.home.season && S.home.slot !== '기본') pool.push('hiS_' + S.home.season, 'hiS_' + S.home.season);
     id = pool[Math.floor(rand(0, pool.length))];
   }
   v.lastGreet = id;
@@ -1518,9 +1613,12 @@ async function run(from = 'start') {
     const v = (await DB.get('kv', 'visits')) || { count: 0, last: 0, lastGreet: '' };
     const md = (() => { const d = new Date(); return (d.getMonth() + 1) * 100 + d.getDate(); })();
     const xmasFirst = (md === 1224 || md === 1225) && new Date(v.last || 0).toDateString() !== new Date().toDateString();
-    if (from === 'prologue' || (from === 'start' && (v.count === 0 || xmasFirst))) { await prologue(); S.hubLine = 'h01'; }
-    else if (from === 'start') { await greeting(v); S.hubLine = 'h03'; }
-    v.count++; v.last = Date.now(); DB.put('kv', 'visits', v);
+    const showPrologue = from === 'prologue' || (from === 'start' && (v.count === 0 || xmasFirst));
+    // 방문 기록은 장면을 시작하기 '전에' 저장: 처음 만남 장면 중간에 앱을 닫아도 다음엔 인사말로 시작
+    const prev = { ...v }; v.count++; v.last = Date.now(); await DB.put('kv', 'visits', v);
+    try { await pickHomeBg(); } catch (e) {}
+    if (showPrologue) { await prologue(); S.hubLine = 'h01'; }
+    else if (from === 'start') { await greeting(prev); v.lastGreet = prev.lastGreet; v.lastWay = prev.lastWay; await DB.put('kv', 'visits', v); S.hubLine = 'h03'; }
     if (S.daysTotal === undefined) { const [y, m, d] = S.settings.birth.split('-').map(Number); S.daysTotal = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(y, m - 1, d)) / 86400000); }
     await hub();
   } catch (e) { console.error(e); location.reload(); }
@@ -1564,7 +1662,8 @@ async function saveSetup() {
         `· 장 순서: ${lib.chapters.map((c, i) => `${i + 1}) ${c.title || c.order}`).join(' → ') || '없음'}`,
         `· 여행지: ${lib.places.map(p => p.name + '(' + p.albums.length + ')').join(', ') || '없음'}`,
         `· 표정: ${Object.keys(lib.expressions).map(n => n + (lib.cutouts && lib.cutouts[n] ? '(오린 사진)' : '')).join(', ') || '없음'}`,
-        `· 목소리 ${Object.keys(lib.voices).length}개, 소리 ${Object.keys(lib.sounds).length}개`];
+        `· 목소리 ${Object.keys(lib.voices).length}개, 소리 ${Object.keys(lib.sounds).length}개`,
+        `· 계절 배경: ${BG_SLOTS.map(sl => { const l = (lib.bgs || {})[sl] || []; return l.length ? `${sl} ${l.length}장(낮 ${l.filter(b => b.t === '낮').length}·밤 ${l.filter(b => b.t === '밤').length})` : ''; }).filter(Boolean).join(', ') || '없음 — 기본 겨울밤 배경'}`];
       const nearOnes = lib.places.filter(isNear).map(p => p.name);
       if (nearOnes.length) lines.push(`· ${NEAR_TITLE}(집 근처·위치 모르는 곳)로 묶음: ${nearOnes.join(', ')}`);
       if (lib.chapters.some(c => (c.key || '').startsWith('u'))) lines.push(`<span class="warn">· 번호 없는 장 폴더는 사진 날짜 순으로 놓았습니다. 순서가 다르면 폴더 이름 앞에 1_, 2_ 처럼 번호를 붙여 주세요.</span>`);
@@ -1716,7 +1815,7 @@ async function boot() {
   await DB.open();
   S.settings = await DB.get('kv', 'settings');
   S.lib = await DB.get('kv', 'lib');
-  if (!S.settings || !S.lib) openSetup(false); else showStart();
+  if (!S.settings || !S.lib) openSetup(false); else { try { await pickHomeBg(); setBg('home'); FX.snow = .6; } catch (e) {} showStart(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 window.addEventListener('DOMContentLoaded', () => boot().catch(e => { console.error(e); alertBox('앱을 여는 중 문제가 생겼습니다: ' + (e.message || e)); }));
