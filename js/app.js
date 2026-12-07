@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.3.1';
+const VERSION = 'v1.4.0';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -20,6 +20,7 @@ const PLACES = {
   '영덕':[129.365,36.415],'울진':[129.400,36.993],'울산':[129.311,35.538],'통영':[128.433,34.854],'거제':[128.621,34.881],
   '남해':[127.892,34.838],'창원':[128.681,35.228],'진주':[128.108,35.180],'김해':[128.889,35.229],'밀양':[128.746,35.504],
   '청도':[128.734,35.647],'영천':[128.938,35.973],'문경':[128.187,36.586],'상주':[128.159,36.411],'봉화':[128.733,36.893],
+  '이월드':[128.563,35.853],'롯데월드':[129.213,35.196] /* 부산 기장 롯데월드 (서울이면 폴더 이름을 「롯데월드(서울)」로) */,
   '울릉도':[130.905,37.484],'독도':[131.866,37.241],'제주':[126.531,33.500],'서귀포':[126.560,33.254],
   // 해외
   '나트랑':[109.197,12.239],'나짱':[109.197,12.239],'다낭':[108.202,16.054],'호이안':[108.335,15.880],'하노이':[105.834,21.028],
@@ -59,7 +60,8 @@ const L = {
   h02:'또 어디 볼까?',
   a01:'보고 싶은 사진을 눌러 봐! 크게 보여 줄게.',
   newp:'이번에는 {장소}에 다녀왔구나?',
-  go1:'나도 같이 갈래! {장소}로 출발~',
+  go0:'{이름}아, 같이 가~!',
+  go1:'우리 같이 {장소}로 출발~!',
   go2:'와, 저기 {장소}가 보여!',
   hi1:'{이름}아! 또 만났네~ 보고 싶었어!',
   hi2:'짠! 반짝이 왔지롱~ 꺄르륵!',
@@ -77,17 +79,34 @@ const L = {
   e03:'크리스마스 요정은 착한 아이를 스스로 찾아온단다.',
   e04:'하지만 걱정 마! {이름}이가 엄마 아빠랑 함께 있을 때면 또 나타날 수 있어.',
   e05:'다음에 또 보고 싶으면 엄마 아빠한테 살짝 말해 줘. 그럼 내가 또 올게!',
-  e06:'메리 크리스마스, {이름}아!'
+  e06:'메리 크리스마스, {이름}아!',
+  r06:'이건 언제 간 거였지? {이름}이는 기억나?',
+  n01:'여기는 {이름}이네 동네! 어디 가 볼까?',
+  f00:'{이름}이 찾기 놀이 하자!',
+  f01:'이 사진에서 {이름}이는 어디 있을까? 콕 눌러 봐!',
+  f02:'찾았다! 여기 있었네~',
+  f03:'와, 금방 찾았네!',
+  f04:'다 찾았다! {이름}이는 찾기 대장이야!'
 };
 /* 대사마다 하윤이 표정 (표정 폴더의 파일 이름) */
-const KID = { p01:'놀람', p02:'기쁨', p03:'기쁨', p04:'놀람', p05:'놀람', p06:'기쁨', c1:'기쁨', c2:'기쁨', c3:'신남', cN:'기쁨',
-  g01:'놀람', g02:'신남', r01:'기쁨', r02:'기쁨', r03:'기쁨', r04:'신남', r05:'신남', t03:'놀람', t04:'기쁨', y01:'기쁨', place:'신남',
-  h01:'기쁨', h02:'기쁨', a01:'기쁨', newp:'놀람', memo:'기쁨', go1:'신남', go2:'놀람',
-  hi1:'기쁨', hi2:'신남', hi3:'기쁨', hi4:'놀람', hiM:'기쁨', hiA:'기쁨', hiE:'기쁨', hiGap:'놀람', hiNew:'놀람', hiX:'신남', h03:'기쁨',
+const KID = { p01:'깜짝', p02:'기쁨', p03:'궁금', p04:'놀람', p05:'깜짝', p06:'기쁨', c1:'기쁨', c2:'기쁨', c3:'신남', cN:'기쁨',
+  g01:'깜짝', g02:'신남', r01:'기쁨', r02:'궁금', r03:'기쁨', r04:'신남', r05:'신남', r06:'궁금', t03:'놀람', t04:'궁금', y01:'궁금', place:'신남',
+  h01:'궁금', h02:'궁금', a01:'기쁨', newp:'깜짝', memo:'기쁨', go0:'기쁨', go1:'신남', go2:'깜짝', n01:'신남',
+  hi1:'기쁨', hi2:'신남', hi3:'궁금', hi4:'놀람', hiM:'기쁨', hiA:'궁금', hiE:'궁금', hiGap:'놀람', hiNew:'깜짝', hiX:'신남', h03:'궁금',
+  f00:'신남', f01:'궁금', f02:'신남', f03:'기쁨', f04:'신남',
   e01:'기쁨', e02:'슬픔', e03:'슬픔', e04:'기쁨', e05:'기쁨', e06:'신남' };
-const EXPR_ALIASES = { 기쁨:['기쁨','웃음','미소','기본','신남'], 놀람:['놀람','기쁨','웃음','미소','기본'], 슬픔:['슬픔','아쉬움','속상','시무룩'], 신남:['신남','기쁨','웃음','미소','기본'] };
+/* 표정 이름 → 찾아볼 파일 이름 순서 (표정 폴더에 있는 것 중 앞에서부터) */
+const EXPR_ALIASES = {
+  기쁨:['기쁨','행복함','행복','웃음','미소','기본','즐거움','신남'],
+  신남:['신남','즐거움','신나','기쁨','행복함','웃음'],
+  놀람:['놀람','많이 놀람','깜짝','기쁨','행복함','웃음'],
+  깜짝:['많이 놀람','깜짝','놀람','기쁨','행복함'],
+  궁금:['궁금','갸웃','궁금함','놀람','기쁨','행복함'],
+  슬픔:['슬픔','아쉬움','속상','시무룩'] };
 const WALK_NAMES = ['걷기', '뒷모습', '걷는'];
 const RANDOM_LINES = ['r01','r02','r03','r04','r05'];
+const NEAR_KM = 30;   // 집에서 이 거리 안의 곳(또는 위치를 모르는 국내 장소)은 '동네 나들이'로 묶음
+const NEAR_TITLE = '동네 나들이';
 
 /* =============================================================
    기본 도구
@@ -157,14 +176,96 @@ async function blobUrl(key) {
 /* =============================================================
    사진 압축 파일 불러오기
    ============================================================= */
-const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp)$/i, AUD_EXT = /\.(mp3|m4a|aac|ogg|wav)$/i;
-const ROOTS = s => /^\d+/.test(s) || ['표정', '여행', '목소리', '소리'].includes(s);
+const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp)$/i, AUD_EXT = /\.(mp3|m4a|aac|ogg|wav)$/i, VID_EXT = /\.(mp4|m4v|mov|webm)$/i;
+const RESERVED = ['표정', '여행', '목소리', '소리'];
+const ROOTS = s => /^\d+/.test(s) || RESERVED.includes(s);
+/** 사진 촬영일(EXIF) 읽기 — 없으면 '' */
+async function photoDate(blob) {
+  try {
+    const b = new DataView(await blob.slice(0, 131072).arrayBuffer());
+    if (b.getUint16(0) !== 0xFFD8) return '';
+    let o = 2;
+    while (o + 4 < b.byteLength) {
+      const m = b.getUint16(o), len = b.getUint16(o + 2);
+      if (m === 0xFFE1 && b.getUint32(o + 4) === 0x45786966) {
+        const t = o + 10, le = b.getUint16(t) === 0x4949;
+        const u16 = x => b.getUint16(t + x, le), u32 = x => b.getUint32(t + x, le);
+        const str = x => { let r = ''; for (let k = 0; k < 19; k++) r += String.fromCharCode(b.getUint8(t + x + k)); return r; };
+        const scan = (ifd, want) => { const n = u16(ifd); for (let k = 0; k < n; k++) { const e = ifd + 2 + k * 12; if (u16(e) === want) return u32(e + 8); } return 0; };
+        const ifd0 = u32(4), sub = scan(ifd0, 0x8769);
+        const at = (sub && scan(sub, 0x9003)) || scan(ifd0, 0x0132);
+        return at ? str(at).replace(/^(\d{4}):(\d\d):(\d\d).*/, '$1-$2-$3') : '';
+      }
+      if ((m & 0xFF00) !== 0xFF00) break; o += 2 + len;
+    }
+  } catch (e) {}
+  return '';
+}
+/** 폴더 이름 「롯데월드(부산)」 → 이름 롯데월드, 위치 부산 */
+function splitPlace(raw) { const m = raw.match(/^(.*?)\s*[(（]\s*(.+?)\s*[)）]\s*$/); return m ? { name: m[1].trim(), at: m[2].trim() } : { name: raw.trim(), at: '' }; }
+function placeLL(p) { return PLACES[p.name] || (p.at && PLACES[p.at]) || null; }
+function kmFrom(a, b) { const r = Math.PI / 180, x = (b[0] - a[0]) * r * Math.cos((a[1] + b[1]) / 2 * r), y = (b[1] - a[1]) * r; return Math.hypot(x, y) * 6371; }
+function isNear(p) { if (p.region !== '국내') return false; const ll = placeLL(p); return !ll || kmFrom(ll, PLACES[HOME]) <= NEAR_KM; }
+/** 영상 첫 장면(1초 지점)을 그림으로 */
+function videoPoster(blob) {
+  return new Promise(res => {
+    const v = document.createElement('video'), u = URL.createObjectURL(blob); let done = false;
+    const fin = b => { if (done) return; done = true; URL.revokeObjectURL(u); res(b); };
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = u;
+    v.onloadedmetadata = () => { try { v.currentTime = Math.min(1, (v.duration || 2) / 3); } catch (e) { fin(null); } };
+    v.onseeked = () => {
+      const sc = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * sc) || 320; c.height = Math.round(v.videoHeight * sc) || 240;
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      c.toBlob(b => { if (b) b.dims = [c.width, c.height]; fin(b); }, 'image/jpeg', .82);
+    };
+    v.onerror = () => fin(null); setTimeout(() => fin(null), 15000);
+  });
+}
+/** 오린 표정 사진을 동화 스티커처럼: 색 보정(붉은 기 줄이기·따뜻한 색) + 상반신 자르기 + 흰 테두리 */
+function storybookCutout(src, crop) {
+  const w = src.width, h = src.height, g0 = src.getContext('2d'), d0 = g0.getImageData(0, 0, w, h), px = d0.data;
+  let x0 = w, y0 = h, x1 = 0, y1 = 0, sr = 0, sg = 0, sb = 0, n = 0;
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+    const i = (y * w + x) * 4; if (px[i + 3] < 128) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    sr += px[i]; sg += px[i + 1]; sb += px[i + 2]; n++;
+  }
+  if (!n) return src;
+  // 색 보정: 한쪽 색으로 쏠린 조명(붉은 조명 등)을 절반쯤 되돌리고, 살짝 밝고 따뜻하게
+  const m = (sr + sg + sb) / 3 / n, kr = 1 + (m / (sr / n) - 1) * .55, kg = 1 + (m / (sg / n) - 1) * .55, kb = 1 + (m / (sb / n) - 1) * .55;
+  for (let i = 0; i < px.length; i += 4) {
+    if (!px[i + 3]) continue;
+    let r = px[i] * kr, gg = px[i + 1] * kg, b = px[i + 2] * kb;
+    r = r * .9 + 26; gg = gg * .9 + 20; b = b * .88 + 14;                 // 그림자 살짝 띄우기 + 따뜻한 색
+    const l = (r + gg + b) / 3; r = l + (r - l) * 1.08; gg = l + (gg - l) * 1.08; b = l + (b - l) * 1.08;
+    px[i] = r; px[i + 1] = gg; px[i + 2] = b;
+  }
+  g0.putImageData(d0, 0, 0);
+  // 상반신 자르기: 세로로 긴 전신 사진이면 머리부터 몸 절반 정도만
+  let cx = x0, cy = y0, cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+  if (crop && ch / cw > 1.35) ch = Math.round(Math.max(cw * 1.15, ch * .5));
+  const pad = Math.round(Math.max(cw, ch) * .05), ow = Math.round(Math.max(cw, ch) * .022);
+  const out = document.createElement('canvas'); out.width = cw + pad * 2; out.height = ch + pad * 2;
+  const g = out.getContext('2d');
+  // 흰 테두리: 실루엣을 둥글게 퍼뜨려 깔기
+  const sil = document.createElement('canvas'); sil.width = out.width; sil.height = out.height;
+  const sg2 = sil.getContext('2d'); sg2.drawImage(src, cx, cy, cw, ch, pad, pad, cw, ch);
+  sg2.globalCompositeOperation = 'source-in'; sg2.fillStyle = '#fffdf6'; sg2.fillRect(0, 0, sil.width, sil.height);
+  for (let a = 0; a < 24; a++) { const t = a / 24 * 6.283; g.drawImage(sil, Math.cos(t) * ow, Math.sin(t) * ow); }
+  for (let a = 0; a < 12; a++) { const t = a / 12 * 6.283; g.drawImage(sil, Math.cos(t) * ow * .5, Math.sin(t) * ow * .5); }
+  g.drawImage(src, cx, cy, cw, ch, pad, pad, cw, ch);
+  // 자른 아랫부분은 부드럽게 사라지게
+  if (ch < y1 - y0 + 1) { const gr = g.createLinearGradient(0, out.height - pad - ch * .16, 0, out.height); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalCompositeOperation = 'destination-in'; g.fillStyle = gr; g.fillRect(0, 0, out.width, out.height); g.globalCompositeOperation = 'source-over'; }
+  return out;
+}
 function decodeName(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); }
   catch (e) { return new TextDecoder('euc-kr').decode(u8); }
 }
-async function shrinkImage(blob, keepAlpha = false) {
+async function shrinkImage(blob, keepAlpha = false, exprName = '') {
   const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
   const max = keepAlpha ? 1000 : 1600, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
@@ -173,9 +274,9 @@ async function shrinkImage(blob, keepAlpha = false) {
   if (keepAlpha) { // 배경을 오린(투명) 사진인지 확인
     const px = (x, y) => g.getImageData(x, y, 1, 1).data[3];
     const cut = [px(1, 1), px(w - 2, 1), px(1, h - 2), px(w - 2, h - 2), px(w >> 1, 1)].filter(a => a < 200).length >= 3;
-    if (cut) { const b = await new Promise(r => c.toBlob(r, 'image/png')); b.cutout = true; return b; }
+    if (cut) { const sc2 = storybookCutout(c, !WALK_NAMES.includes(exprName)); const b = await new Promise(r => sc2.toBlob(r, 'image/png')); b.cutout = true; b.dims = [sc2.width, sc2.height]; return b; }
   }
-  return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
+  const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86)); b.dims = [w, h]; return b;
 }
 async function readZipEntries(file) {
   const zip = await JSZip.loadAsync(file, { decodeFileName: decodeName });
@@ -204,7 +305,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   const added = { photos: 0, dup: 0, albums: new Set() };
   if (merge && prev) {
     lib = prev; lib.skipped = []; lib.importedAt = Date.now(); lib.fileKeys = lib.fileKeys || [];
-    lib.chapters.forEach(c => chMap.set(c.order, c));
+    lib.chapters.forEach(c => chMap.set(c.key || ('n' + c.order), c));
     lib.places.forEach(p => plMap.set(p.region + '|' + p.name, { ...p, albums: new Map(p.albums.map(a => [a.year, a])) }));
     n = lib.nextId || (lib.photos + 1000);
   } else {
@@ -223,6 +324,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
       i++; onProg && onProg(i, entries.length, fi + 1, files.length);
       const f = x.parts[x.parts.length - 1], dir = x.parts.slice(0, -1), base = f.replace(/\.[^.]+$/, '');
       try {
+        const isVid = VID_EXT.test(f);
         if (AUD_EXT.test(f)) {
           const key = 'au:' + dir.join('/') + '/' + f;
           await DB.put('blobs', key, await x.e.async('blob').then(b => new Blob([b], { type: mimeOf(f) })));
@@ -230,35 +332,45 @@ async function importZip(files, onProg, { merge = false } = {}) {
           else if (dir[0] === '소리') lib.sounds[soundKind(base)] = key;
           continue;
         }
-        if (!IMG_EXT.test(f)) { if (!/\.txt$/i.test(f)) lib.skipped.push(x.parts.join('/')); continue; }
+        if (!IMG_EXT.test(f) && !isVid) { if (!/\.txt$/i.test(f) && !/^~\$/.test(f)) lib.skipped.push(x.parts.join('/')); continue; }
         const top = dir[0];
         let target = null;
-        if (top === '표정') { target = { kind: 'expr', name: base }; }
+        if (top === '표정') { if (!isVid) target = { kind: 'expr', name: base.trim() }; }
         else if (top === '여행' && dir.length >= 3) {
-          const region = dir[1].includes('해외') ? '해외' : '국내', place = dir[2].trim(), year = (dir[3] || '').replace(/[^0-9]/g, '');
-          target = { kind: 'trip', region, place, year, dirKey: dir.join('/') };
-        } else if (top && /^\d+/.test(top) && dir.length >= 1) {
+          const region = dir[1].includes('해외') ? '해외' : '국내', sp = splitPlace(dir[2]), year = (dir[3] || '').replace(/[^0-9]/g, '');
+          target = { kind: 'trip', region, place: sp.name, at: sp.at, year, dirKey: dir.join('/') };
+        } else if (top && !RESERVED.includes(top) && dir.length >= 1) {
+          // 장 폴더: 「1_하늘채어린이집」처럼 번호가 있으면 번호 순서, 없으면 사진 촬영일 순서
           const m = top.match(/^(\d+)[\s._-]*(.*)$/);
-          target = { kind: 'chapter', order: +m[1], title: (m[2] || '').replace(/[_]+/g, ' ').trim(), dirKey: top };
+          target = m ? { kind: 'chapter', ckey: 'n' + (+m[1]), order: +m[1], title: (m[2] || '').replace(/[_]+/g, ' ').trim(), dirKey: top }
+                     : { kind: 'chapter', ckey: 'u' + top.trim(), order: null, title: top.replace(/[_]+/g, ' ').trim(), dirKey: top };
         }
         if (!target) { lib.skipped.push(x.parts.join('/')); continue; }
         const fkey = x.parts.join('/') + '|' + ((x.e._data && x.e._data.uncompressedSize) || '');
         if (target.kind !== 'expr' && seen.has(fkey)) { added.dup++; continue; }   // 이미 있는 사진은 건너뜀
         seen.add(fkey); lib.fileKeys.push(fkey);
         const raw = await x.e.async('blob');
-        const small = await shrinkImage(raw, target.kind === 'expr' && /\.(png|webp)$/i.test(f));
-        if (target.kind === 'expr' && small.cutout) (lib.cutouts = lib.cutouts || {})[target.name] = true;
-        const key = 'ph:' + (n++);
-        await DB.put('blobs', key, small);
+        let key;
+        if (isVid) {
+          key = await storeVideo(lib, new Blob([raw], { type: /\.webm$/i.test(f) ? 'video/webm' : 'video/mp4' }), 'vd:' + (n++));
+        } else {
+          const date = target.kind === 'chapter' ? await photoDate(raw) : '';
+          const small = await shrinkImage(raw, target.kind === 'expr' && /\.(png|webp)$/i.test(f), target.kind === 'expr' ? target.name : '');
+          if (target.kind === 'expr') { lib.cutouts = lib.cutouts || {}; if (small.cutout) lib.cutouts[target.name] = true; else delete lib.cutouts[target.name]; }
+          key = 'ph:' + (n++);
+          await DB.put('blobs', key, small);
+          if (small.dims) (lib.dims = lib.dims || {})[key] = small.dims;
+          if (date) target.date = date;
+        }
         if (target.kind === 'expr') lib.expressions[target.name] = key;
         else if (target.kind === 'chapter') {
-          if (!chMap.has(target.order)) chMap.set(target.order, { order: target.order, title: target.title, memo: '', photos: [] });
-          const c = chMap.get(target.order); c.photos.push(key); if (!c.memo && memos.get(target.dirKey)) c.memo = memos.get(target.dirKey);
+          if (!chMap.has(target.ckey)) chMap.set(target.ckey, { key: target.ckey, order: target.order, title: target.title, memo: '', photos: [], first: '' });
+          const c = chMap.get(target.ckey); c.photos.push(key); if (target.date && (!c.first || target.date < c.first)) c.first = target.date; if (!c.memo && memos.get(target.dirKey)) c.memo = memos.get(target.dirKey);
           if (merge) { c.isNew = true; added.albums.add(c.title || ('장 ' + c.order)); }
         } else {
           const pk = target.region + '|' + target.place;
-          if (!plMap.has(pk)) plMap.set(pk, { region: target.region, name: target.place, albums: new Map() });
-          const p = plMap.get(pk);
+          if (!plMap.has(pk)) plMap.set(pk, { region: target.region, name: target.place, at: target.at, albums: new Map() });
+          const p = plMap.get(pk); if (target.at) p.at = target.at;
           if (!p.albums.has(target.year)) p.albums.set(target.year, { year: target.year, memo: '', photos: [] });
           const a = p.albums.get(target.year); a.photos.push(key); if (!a.memo && memos.get(target.dirKey)) a.memo = memos.get(target.dirKey);
           if (merge) { a.isNew = true; added.albums.add((target.year ? target.year + ' ' : '') + target.place); }
@@ -268,12 +380,18 @@ async function importZip(files, onProg, { merge = false } = {}) {
     }
     entries = null;
   }
-  lib.chapters = [...chMap.values()].sort((a, b) => a.order - b.order);
+  // 번호 있는 장 먼저(번호 순), 번호 없는 장은 가장 이른 촬영일 순(촬영일이 없는 장은 앞으로)
+  lib.chapters = [...chMap.values()].sort((a, b) => {
+    const an = a.order != null && !(a.key || '').startsWith('u'), bn = b.order != null && !(b.key || '').startsWith('u');
+    if (an !== bn) return an ? -1 : 1;
+    if (an) return a.order - b.order;
+    return (a.first || '0').localeCompare(b.first || '0');
+  });
   lib.places = []; lib.albumKeys = [];
   for (const p of plMap.values()) {
     const albums = [...p.albums.values()].sort((a, b) => (a.year || '0').localeCompare(b.year || '0'));
     albums.forEach(a => { const k = p.region + '|' + p.name + '|' + a.year; if (!merge) a.isNew = prevKeys.size > 0 && !prevKeys.has(k); lib.albumKeys.push(k); });
-    lib.places.push({ region: p.region, name: p.name, albums, first: albums[0] ? albums[0].year : '' });
+    lib.places.push({ region: p.region, name: p.name, at: p.at || '', albums, first: albums[0] ? albums[0].year : '' });
   }
   lib.places.sort((a, b) => (a.first || '9').localeCompare(b.first || '9'));
   lib.nextId = n;
@@ -281,6 +399,14 @@ async function importZip(files, onProg, { merge = false } = {}) {
   lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums] };
   await DB.put('kv', 'lib', lib);
   return lib;
+}
+/** 영상 저장 (태블릿 안에만) + 첫 장면 그림 */
+async function storeVideo(lib, blob, key) {
+  await DB.put('blobs', key, blob);
+  const poster = await videoPoster(blob);
+  if (poster) { const pk = key + ':poster'; await DB.put('blobs', pk, poster); (lib.posters = lib.posters || {})[key] = pk; if (poster.dims) (lib.dims = lib.dims || {})[key] = poster.dims; }
+  lib.videos = (lib.videos || 0) + 1;
+  return key;
 }
 function mimeOf(f) { const e = f.split('.').pop().toLowerCase(); return { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', wav: 'audio/wav' }[e] || 'audio/mpeg'; }
 function soundKind(base) {
@@ -296,6 +422,54 @@ function soundKind(base) {
 /* =============================================================
    소리
    ============================================================= */
+/* =============================================================
+   오르골 캐럴 (배경음악 파일이 없을 때 앱이 직접 연주)
+   곡: 징글벨(1857), 고요한 밤(1818), Deck the Halls(웨일스 옛 노래) — 모두 저작권이 끝난 곡을 새로 편곡
+   ============================================================= */
+const SONGS = [
+  { bpm: 118, notes: [[64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,4],[65,1],[65,1],[65,1.5],[65,.5],[65,1],[64,1],[64,1],[64,.5],[64,.5],
+    [64,1],[62,1],[62,1],[64,1],[62,2],[67,2],[64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,4],[65,1],[65,1],[65,1.5],[65,.5],[65,1],[64,1],[64,1],[64,.5],[64,.5],[67,1],[67,1],[65,1],[62,1],[60,4]] },
+  { bpm: 84, notes: [[67,1.5],[69,.5],[67,1],[64,3],[67,1.5],[69,.5],[67,1],[64,3],[74,2],[74,1],[71,3],[72,2],[72,1],[67,3],[69,2],[69,1],[72,1.5],[71,.5],[69,1],[67,1.5],[69,.5],[67,1],[64,3],
+    [69,2],[69,1],[72,1.5],[71,.5],[69,1],[67,1.5],[69,.5],[67,1],[64,3],[74,2],[74,1],[77,1.5],[74,.5],[71,1],[72,3],[76,3],[72,1],[67,1],[64,1],[67,1.5],[65,.5],[62,1],[60,6]] },
+  { bpm: 112, notes: [[67,1.5],[65,.5],[64,1],[62,1],[60,1],[62,1],[64,1],[60,1],[62,.5],[64,.5],[65,.5],[62,.5],[64,1.5],[62,.5],[60,1],[59,1],[60,2],
+    [67,1.5],[65,.5],[64,1],[62,1],[60,1],[62,1],[64,1],[60,1],[62,.5],[64,.5],[65,.5],[62,.5],[64,1.5],[62,.5],[60,1],[59,1],[60,2],
+    [62,1.5],[64,.5],[65,1],[62,1],[64,1.5],[65,.5],[67,1],[62,1],[64,.5],[66,.5],[67,1],[69,.5],[71,.5],[72,1],[71,1],[69,1],[67,2],
+    [67,1.5],[65,.5],[64,1],[62,1],[60,1],[62,1],[64,1],[60,1],[69,.5],[69,.5],[69,.5],[69,.5],[67,1.5],[65,.5],[64,1],[62,1],[60,2]] }
+];
+const MusicBox = {
+  on: false, master: null, timer: null, song: 0, idx: 0, next: 0,
+  start(ctx) {
+    if (this.on || !ctx) return; this.on = true; this.ctx = ctx;
+    this.master = ctx.createGain(); this.master.gain.value = 0;
+    // 잔향(짧은 메아리 두 겹)
+    const d1 = ctx.createDelay(), d2 = ctx.createDelay(), f1 = ctx.createGain(), f2 = ctx.createGain(), lp = ctx.createBiquadFilter();
+    d1.delayTime.value = .23; d2.delayTime.value = .37; f1.gain.value = .32; f2.gain.value = .24; lp.type = 'lowpass'; lp.frequency.value = 3800;
+    this.bus = ctx.createGain(); this.bus.connect(lp); lp.connect(this.master);
+    this.bus.connect(d1); d1.connect(f1); f1.connect(d1); f1.connect(this.master);
+    this.bus.connect(d2); d2.connect(f2); f2.connect(d2); f2.connect(this.master);
+    this.master.connect(ctx.destination);
+    this.song = Math.floor(Math.random() * SONGS.length); this.idx = 0; this.next = ctx.currentTime + .3;
+    this.timer = setInterval(() => this.pump(), 120); this.setVol(S.sound ? .32 : 0, 1.5);
+  },
+  note(m, t, len) {
+    const c = this.ctx, f = 440 * Math.pow(2, (m + 12 - 69) / 12);
+    [[1, .16, 1.9], [2.01, .05, .7], [3.98, .02, .35]].forEach(([mul, v, dec]) => {
+      const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = f * mul;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + .006); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(dec, len * .9));
+      o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + Math.max(dec, len) + .1);
+    });
+  },
+  pump() {
+    const c = this.ctx; if (!c) return;
+    while (this.next < c.currentTime + .6) {
+      const sg = SONGS[this.song], b = 60 / sg.bpm;
+      if (this.idx >= sg.notes.length) { this.song = (this.song + 1) % SONGS.length; this.idx = 0; this.next += 3; continue; }
+      const [m, beats] = sg.notes[this.idx++]; this.note(m, this.next, beats * b); this.next += beats * b;
+    }
+  },
+  setVol(v, dur = .5) { if (!this.master) return; const g = this.master.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(v * .55, t + dur); }
+};
+
 const Sound = {
   ctx: null, bgm: null, voice: null,
   unlock() {
@@ -303,14 +477,15 @@ const Sound = {
   },
   async startBgm() {
     try {
-      if (this.bgm || !S.lib || !S.lib.sounds.bgm) return;
+      if (this.bgm) return;
+      if (!S.lib || !S.lib.sounds.bgm) { MusicBox.start(this.ctx); return; }
       const u = await blobUrl(S.lib.sounds.bgm); if (!u) return;
       this.bgm = new Audio(u); this.bgm.loop = true; this.bgm.volume = S.sound ? 0.32 : 0;
       await this.bgm.play();
     } catch (e) {}
   },
-  duck(on) { if (this.bgm) gsap.to(this.bgm, { volume: !S.sound ? 0 : on ? 0.12 : 0.32, duration: 0.5 }); },
-  setMute(m) { if (this.bgm) this.bgm.volume = m ? 0 : 0.32; if (m) this.stopVoice(); },
+  duck(on) { if (this.bgm) gsap.to(this.bgm, { volume: !S.sound ? 0 : on ? 0.12 : 0.32, duration: 0.5 }); MusicBox.setVol(!S.sound ? 0 : on ? .1 : .32); },
+  setMute(m) { if (this.bgm) this.bgm.volume = m ? 0 : 0.32; MusicBox.setVol(m ? 0 : .32, .2); if (m) this.stopVoice(); },
   async sfx(kind) {
     if (!S.sound) return;
     try {
@@ -340,12 +515,27 @@ const Sound = {
   async playVoice(id) { // 목소리 파일이 있으면 재생하고 끝날 때까지 기다림
     if (!S.sound || !S.lib || !S.lib.voices[id]) return false;
     try {
-      const a = new Audio(await blobUrl(S.lib.voices[id])); this.voice = a; this.duck(true);
+      const key = S.lib.voices[id], a = new Audio(await blobUrl(key)); this.voice = a; this.duck(true);
+      if (key.startsWith('rec:')) { const r = (S.settings && S.settings.voiceRate) || 1.22; a.preservesPitch = false; a.mozPreservesPitch = false; a.webkitPreservesPitch = false; a.playbackRate = r; }
       await new Promise(res => { a.onended = res; a.onerror = res; a.onpause = res; a.play().catch(res); });
       return true;
     } catch (e) { return false; } finally { this.duck(false); this.voice = null; }
   },
-  stopVoice() { try { if (this.voice) { this.voice.pause(); } } catch (e) {} }
+  stopVoice() { try { if (this.voice) { this.voice.pause(); } } catch (e) {} },
+  /** 목소리 파일이 없는 대사: 글자가 나올 때 '뾰로롱' 하는 반짝이 말소리 */
+  blip(ch) {
+    const c = this.ctx; if (!c || !S.sound || /[\s.,!?~…·]/.test(ch)) return;
+    const t = c.currentTime, code = ch.charCodeAt(0), f = 980 + (code % 7) * 70 + rand(-30, 30);
+    const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o2.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.25, t + .05);
+    o2.frequency.setValueAtTime(f * 2, t);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(.05, t + .008); g.gain.exponentialRampToValueAtTime(0.0001, t + .07);
+    o.connect(g); o2.connect(g); g.connect(c.destination); o.start(t); o2.start(t); o.stop(t + .09); o2.stop(t + .09);
+  },
+  chatter(text) { // 한꺼번에 뜨는 짧은 말풍선용
+    const chars = [...text].filter(ch => !/[\s.,!?~…·]/.test(ch)).slice(0, 14);
+    chars.forEach((ch, i) => setTimeout(() => this.blip(ch), i * 75 / SPEED));
+  }
 };
 
 /* =============================================================
@@ -524,9 +714,9 @@ async function say(id, opts = {}) {
   // 한 글자씩
   let skip = false; tapResolver = () => { skip = true; };
   const chars = [...text];
-  for (let i = 0; i < chars.length && !skip; i++) { bt.textContent += chars[i]; await new Promise(r => setTimeout(r, 60 / SPEED)); }
+  const voiceId = opts.voice || id, chirp = !(S.lib && S.lib.voices[voiceId]);
+  for (let i = 0; i < chars.length && !skip; i++) { bt.textContent += chars[i]; if (chirp && i % 2 === 0) Sound.blip(chars[i]); await new Promise(r => setTimeout(r, 60 / SPEED)); }
   bt.textContent = text; tapResolver = null;
-  const voiceId = opts.voice || id;
   const voiced = Sound.playVoice(voiceId);
   const minRead = Math.max(2600, text.length * 160);
   // 목소리가 있으면 끝날 때까지, 없으면 읽을 시간만큼
@@ -747,6 +937,7 @@ function aside(id, opts = {}) { // 기다리지 않는 짧은 한마디
   const kx = opts.kid === undefined ? KID[id] : opts.kid; if (kx) Portrait.show(kx); else Portrait.hide();
   $('bubbleText').textContent = text; $('bubble').classList.add('on');
   Sound.stopVoice();
+  if (!(S.lib && S.lib.voices[opts.voice || id])) Sound.chatter(text);
   const voiceDone = Sound.playVoice(opts.voice || id);
   const readDone = new Promise(r => setTimeout(r, Math.max(2800, text.length * 170) / SPEED));
   // 글 읽는 시간과 목소리가 모두 끝난 뒤에 말풍선을 닫음
@@ -759,15 +950,17 @@ async function hubScreen(first) {
   const items = [];
   S.lib.chapters.forEach((ch, i) => items.push({ type: 'chapter', ch, i, title: ch.title || `${i + 1}번째 이야기`, bg: CH_BG[Math.min(i, 2)], photo: ch.photos[0] }));
   if (S.lib.places.some(p => p.albums.length)) items.push({ type: 'travel', title: '여행 지도', bg: null });
+  if (findPool().length >= 3) items.push({ type: 'find', title: fillText('{이름}이 찾기 놀이'), bg: 'xmas' });
   items.push({ type: 'bye', title: '반짝이의 선물', bg: 'xmas' });
   let resolve; const chosen = new Promise(r => resolve = r);
   for (const it of items) {
     const c = el('div', 'hubCard tappable', wrap);
     const pic = el('div', 'hubPic', c);
     if (it.bg) pic.style.backgroundImage = `url(assets/bg/${it.bg}.jpg)`;
-    if (it.type === 'chapter' && it.photo) { const pol = el('div', 'hubPol', pic); const im = el('img', '', pol); blobUrl(it.photo).then(u => im.src = u); }
+    if (it.type === 'chapter' && it.photo) { const pol = el('div', 'hubPol', pic); const im = el('img', '', pol); thumbUrl(it.photo).then(u => im.src = u); }
     if (it.type === 'travel') { pic.classList.add('hubMap'); const arts = S.lib.places.map(p => placeArt(p.name)).filter(Boolean).slice(0, 4); arts.forEach((a, k) => { const im = el('img', 'hubTrip', pic); im.src = a; im.style.cssText = `left:${8 + (k % 2) * 46}%;top:${8 + Math.floor(k / 2) * 46}%`; }); if (!arts.length) pic.textContent = '🗺'; }
     if (it.type === 'bye') { const im = el('img', 'hubElf', pic); im.src = 'assets/elf/bye.webp'; }
+    if (it.type === 'find') { pic.classList.add('hubFind'); const pool = findPool(); const pol = el('div', 'hubPol', pic); const im = el('img', '', pol); thumbUrl(pool[0]).then(u => im.src = u); el('div', 'hubGlass', pic).textContent = '🔍'; }
     const t = el('div', 'hubTitle', c); t.textContent = it.title;
     const key = it.type + (it.i ?? '');
     if (S.visited.has(key)) el('div', 'hubStar', c).textContent = '⭐';
@@ -791,11 +984,29 @@ async function hub() {
     const it = await hubScreen(first); first = false;
     if (it.type === 'chapter') await chapterScene(it.ch, it.i);
     else if (it.type === 'travel') await travelScene();
+    else if (it.type === 'find') await findGame();
     else { await epilogue(); location.reload(); return; }
   }
 }
 /* ---- 사진첩 (작은 사진을 누르면 크게) ---- */
-async function albumScene({ bg, shade = 'soft', title, photos, caption, backLabel = '🏠 추억 상자', intro = null, sceneKey }) {
+/* 사진(또는 영상 첫 장면) 주소와 가로세로 비율 */
+const isVideo = k => typeof k === 'string' && k.startsWith('vd:');
+async function thumbUrl(k) { return blobUrl(isVideo(k) ? (S.lib.posters && S.lib.posters[k]) : k); }
+async function aspectOf(k, url) {
+  const d = S.lib.dims && S.lib.dims[k]; if (d) return d[0] / d[1];
+  const im = await loadImg(url); return im ? im.naturalWidth / im.naturalHeight : .75;
+}
+/** 액자 칸 하나: 세로 사진은 위쪽(얼굴) 기준으로 채우고, 가로 사진은 흐린 배경 위에 통째로 */
+async function fillFrame(box, k) {
+  const url = await thumbUrl(k), ar = url ? await aspectOf(k, url) : 1;
+  box.innerHTML = '';
+  if (!url) { box.classList.add('noPic'); box.textContent = isVideo(k) ? '🎬' : ''; return; }
+  const cellAr = box.clientWidth / Math.max(1, box.clientHeight);
+  if (ar > cellAr * 1.15) { const bgI = el('img', 'blurFill', box); bgI.src = url; const im = el('img', 'fit', box); im.src = url; }
+  else { const im = el('img', 'cover', box); im.src = url; }
+  if (isVideo(k)) el('div', 'playBadge', box).textContent = '▶';
+}
+async function albumScene({ bg, shade = 'soft', title, photos, caption, backLabel = '🏠 추억 상자', intro = null, sceneKey, lines = RANDOM_LINES }) {
   clearStage(); if (bg !== undefined) setBg(bg, shade); FX.snow = bg === 'night' ? .3 : 0;
   await Elf.fly(0.0, 0.58, { end: 'point' });
   const back = backButton(backLabel);
@@ -815,13 +1026,17 @@ async function albumScene({ bg, shade = 'soft', title, photos, caption, backLabe
     const n = keys.length, cols = Math.max(1, n <= 4 ? n : n <= 6 ? 3 : 4), rows = Math.ceil(n / cols);
     grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
     const gap = 2.2 * VH(), gw = grid.clientWidth, gh = grid.clientHeight;
-    const size = Math.min((gw - gap * (cols - 1)) / cols, (gh - gap * (rows - 1)) / rows, 34 * VH());
+    // 사진 대부분이 세로라 칸도 세로(3:4)
+    const cw = Math.min((gw - gap * (cols - 1)) / cols, ((gh - gap * (rows - 1)) / rows - 4.4 * VH()) / 1.3333, 30 * VH());
+    const ths = [];
     for (let k = 0; k < n; k++) {
-      const th = el('div', 'thumb tappable', grid); th.style.width = size + 'px'; th.style.height = size + 'px';
-      const im = el('img', '', th); im.src = await blobUrl(keys[k]);
+      const th = el('div', 'thumb tappable', grid); th.style.width = cw + 'px'; th.style.height = cw * 1.3333 + 'px';
+      const fr = el('div', 'frame', th);
       th.style.setProperty('--r', rand(-6, 6).toFixed(1) + 'deg');
-      th.onclick = () => openZoom(photos, page * PER + k, caption);
+      th.onclick = () => openZoom(photos, page * PER + k, caption, { lines });
+      ths.push([fr, keys[k]]);
     }
+    await Promise.all(ths.map(([fr, k]) => fillFrame(fr, k)));
     gsap.fromTo('.thumb', { opacity: 0, scale: .6, y: 30 }, { opacity: 1, scale: 1, y: 0, stagger: .05, duration: .5 / SPEED, ease: 'back.out(1.7)' });
     Sound.sfx('page');
   };
@@ -835,30 +1050,45 @@ async function albumScene({ bg, shade = 'soft', title, photos, caption, backLabe
   asideToken++; hideBubble();
   await new Promise(r => gsap.to(stage().children, { opacity: 0, duration: .35, onComplete: r }));
 }
-function openZoom(list, idx, caption) {
+function openZoom(list, idx, caption, { lines = RANDOM_LINES } = {}) {
   const z = el('div', 'zoomWrap tappable', stage());
+  const zbg = el('img', 'zoomBg', z);
   const box = el('div', 'zoomBox', z);
+  let vid = null;
+  const stopVid = () => { if (vid) { try { vid.pause(); } catch (e) {} vid = null; Sound.duck(false); } };
   const close = el('button', 'zoomClose tappable', z); close.textContent = '✕';
   const pv = el('button', 'zoomNav left tappable', z); pv.textContent = '◀';
   const nx = el('button', 'zoomNav right tappable', z); nx.textContent = '▶';
   let i = idx;
   const show = async dir => {
-    const url = await blobUrl(list[i]); const img = await loadImg(url); if (!img) return;
-    const ar = img.naturalWidth / img.naturalHeight; let h = 70 * VH(), w = h * ar; const maxW = 70 * VW(); if (w > maxW) { w = maxW; h = w / ar; }
+    stopVid();
+    const k = list[i], video = isVideo(k);
+    const url = video ? await blobUrl(k) : await blobUrl(k); if (!url) return;
+    let img = null, ar;
+    if (video) { const pu = await thumbUrl(k); ar = await aspectOf(k, pu); zbg.src = pu || ''; }
+    else { img = await loadImg(url); if (!img) return; ar = img.naturalWidth / img.naturalHeight; zbg.src = url; }
+    let h = (ar < 1 ? 78 : 70) * VH(), w = h * ar; const maxW = 74 * VW(); if (w > maxW) { w = maxW; h = w / ar; }
     box.innerHTML = '';
     const card = el('div', 'polaroid', box); el('div', 'tape', card);
-    const ph = el('div', 'ph', card); ph.style.width = w + 'px'; ph.style.height = h + 'px'; ph.appendChild(img);
+    const ph = el('div', 'ph', card); ph.style.width = w + 'px'; ph.style.height = h + 'px';
+    if (video) {
+      vid = el('video', 'zVid', ph); vid.src = url; vid.controls = true; vid.playsInline = true; vid.preload = 'metadata';
+      const pu = await thumbUrl(k); if (pu) vid.poster = pu;
+      vid.onplay = () => { asideToken++; hideBubble(); Sound.stopVoice(); Sound.duck(true); };
+      vid.onpause = vid.onended = () => Sound.duck(false);
+      vid.play().catch(() => {});
+    } else ph.appendChild(img);
     if (caption) el('div', 'cap', card).textContent = caption;
     card.style.position = 'relative';
     gsap.fromTo(card, { opacity: 0, x: dir * 80, rotationY: dir * -65, transformPerspective: 1100, scale: .85 }, { opacity: 1, x: 0, rotationY: 0, rotation: rand(-2, 2), scale: 1, duration: .6 / SPEED, ease: 'power3.out' });
-    gsap.fromTo(img, { scale: 1 }, { scale: 1.08, duration: 8, ease: 'none' });
+    if (img) gsap.fromTo(img, { scale: 1 }, { scale: 1.08, duration: 8, ease: 'none' });
     pv.style.visibility = i > 0 ? 'visible' : 'hidden'; nx.style.visibility = i < list.length - 1 ? 'visible' : 'hidden';
     Sound.sfx('page');
-    if (Math.random() < .4) aside(RANDOM_LINES[Math.floor(rand(0, RANDOM_LINES.length))], { pose: Math.random() < .5 ? 'surprise' : 'wave', kid: null });
+    if (!video && Math.random() < .4) { const id = lines[Math.floor(rand(0, lines.length))]; aside(id, { pose: Math.random() < .5 ? 'surprise' : 'wave', kid: id === 'r06' ? '궁금' : null }); }
   };
   pv.onclick = e => { e.stopPropagation(); if (i > 0) { i--; show(-1); } };
   nx.onclick = e => { e.stopPropagation(); if (i < list.length - 1) { i++; show(1); } };
-  const shut = () => { gsap.to(z, { opacity: 0, duration: .25, onComplete: () => z.remove() }); Elf.setPose('point'); };
+  const shut = () => { stopVid(); gsap.to(z, { opacity: 0, duration: .25, onComplete: () => z.remove() }); Elf.setPose('point'); };
   close.onclick = e => { e.stopPropagation(); shut(); };
   z.addEventListener('click', e => { if (e.target === z) shut(); });
   gsap.fromTo(z, { opacity: 0 }, { opacity: 1, duration: .25 });
@@ -872,48 +1102,155 @@ async function chapterScene(ch, i) {
 }
 
 /* =============================================================
+   하윤이 찾기 놀이 — 여럿이 찍은 사진에서 하윤이를 콕!
+   (정답 위치는 앱이 모르므로 어디를 눌러도 반짝이가 반응)
+   ============================================================= */
+function findPool() {
+  if (!S.lib) return [];
+  const all = S.lib.chapters.flatMap(c => c.photos).filter(k => !isVideo(k));
+  const d = S.lib.dims || {};
+  const wide = all.filter(k => d[k] && d[k][0] > d[k][1] * 1.15);   // 단체 사진은 대개 가로
+  return wide.length >= 5 ? wide : all;
+}
+async function findGame() {
+  const pool = findPool().slice().sort(() => Math.random() - .5).slice(0, 5);
+  clearStage(); setBg('xmas', 'soft'); FX.snow = .2;
+  await Elf.fly(0.0, 0.6, { end: 'point' });
+  let quit = false; const back = backButton('🏠 추억 상자'); back.then(() => { quit = true; if (tapResolver) { const r = tapResolver; tapResolver = null; r(); } });
+  await say('f00', { pose: 'cheer', noWait: false });
+  for (let i = 0; i < pool.length && !quit; i++) {
+    const url = await blobUrl(pool[i]); const img = await loadImg(url); if (!img) continue;
+    const box = el('div', 'findBox tappable', stage());
+    const ar = img.naturalWidth / img.naturalHeight; let h = 70 * VH(), w = h * ar; if (w > 68 * VW()) { w = 68 * VW(); h = w / ar; }
+    const land = innerWidth > innerHeight, left = land ? 22 * VW() + (76 * VW() - w) / 2 : (innerWidth - w) / 2;
+    Object.assign(box.style, { width: w + 'px', height: h + 'px', left: left + 'px', top: (land ? 6 * VH() : 12 * VH()) + 'px' }); box.appendChild(img);
+    const cnt = el('div', 'findCount', stage()); cnt.textContent = `${i + 1} / ${pool.length}`;
+    gsap.fromTo(box, { opacity: 0, scale: .8, rotation: rand(-6, 6) }, { opacity: 1, scale: 1, rotation: rand(-1.5, 1.5), duration: .6 / SPEED, ease: 'back.out(1.6)' });
+    aside('f01', { pose: 'think' });
+    await new Promise(res => {
+      box.onclick = e => {
+        e.stopPropagation(); box.onclick = null;
+        const r = box.getBoundingClientRect(), ring = el('div', 'findRing', box);
+        Object.assign(ring.style, { left: (e.clientX - r.left) + 'px', top: (e.clientY - r.top) + 'px' });
+        gsap.fromTo(ring, { scale: 0 }, { scale: 1, duration: .5, ease: 'back.out(2.4)' });
+        FX.burst(e.clientX, e.clientY, 50, 48); Sound.sfx('pop'); setTimeout(() => Sound.sfx('sparkle'), 120);
+        Elf.setPose('cheer'); aside(Math.random() < .6 ? 'f02' : 'f03', { pose: 'cheer' });
+        setTimeout(res, 2600 / SPEED);
+      };
+      back.then(res);
+    });
+    asideToken++; hideBubble();
+    await new Promise(r => gsap.to([box, cnt], { opacity: 0, x: -60, duration: .4, onComplete: () => { box.remove(); cnt.remove(); r(); } }));
+  }
+  if (!quit) { FX.burst(innerWidth / 2, innerHeight * .4, 90); Sound.sfx('sparkle'); await say('f04', { pose: 'cheer' }); }
+  await new Promise(r => gsap.to(stage().children, { opacity: 0, duration: .35, onComplete: r }));
+}
+
+/* =============================================================
    여행 — 지도에서 골라 보기
    ============================================================= */
 /* =============================================================
    여행 출발 — 하윤이가 길을 걸어가고 반짝이가 같이 날아감
    ============================================================= */
 const HILL = (y1, y2, y3, c) => `<svg viewBox="0 0 1000 300" preserveAspectRatio="none"><path d="M0 ${y1} C180 ${y2} 320 ${y3} 500 ${y2 + 20} C680 ${y1 - 30} 820 ${y3} 1000 ${y2} L1000 300 L0 300Z" fill="${c}"/></svg>`;
+/* 길가 풍경 그림 (작은 SVG) */
+const ROADSIDE = {
+  pine: `<svg viewBox="0 0 60 100"><rect x="26" y="74" width="8" height="24" rx="2" fill="#8a6142"/><path d="M30 4 L52 44 L40 44 L56 72 L4 72 L20 44 L8 44Z" fill="#5c9e5a"/><path d="M30 4 L52 44 L40 44 L56 72 L30 72Z" fill="#4c8a4c"/></svg>`,
+  round: `<svg viewBox="0 0 80 100"><rect x="35" y="62" width="10" height="36" rx="3" fill="#8a6142"/><circle cx="40" cy="40" r="32" fill="#7cbf68"/><circle cx="28" cy="34" r="16" fill="#8fcf78"/><circle cx="52" cy="48" r="14" fill="#69ad58"/></svg>`,
+  bush: `<svg viewBox="0 0 80 50"><ellipse cx="22" cy="34" rx="20" ry="15" fill="#6aae5a"/><ellipse cx="50" cy="30" rx="24" ry="19" fill="#7cbf68"/><ellipse cx="66" cy="38" rx="13" ry="11" fill="#5d9f50"/></svg>`,
+  flowers: `<svg viewBox="0 0 80 40"><g fill="#f28fa5"><circle cx="10" cy="20" r="5"/><circle cx="40" cy="14" r="5"/><circle cx="66" cy="22" r="5"/></g><g fill="#ffd66b"><circle cx="24" cy="26" r="4"/><circle cx="54" cy="28" r="4"/></g><g fill="#fff"><circle cx="10" cy="20" r="1.8"/><circle cx="40" cy="14" r="1.8"/><circle cx="66" cy="22" r="1.8"/></g><path d="M10 25v13M40 19v19M66 27v11M24 30v8M54 32v6" stroke="#5d9f50" stroke-width="2"/></svg>`,
+  fence: `<svg viewBox="0 0 60 50"><rect x="6" y="10" width="7" height="40" rx="2" fill="#c99a6b"/><rect x="47" y="10" width="7" height="40" rx="2" fill="#c99a6b"/><rect x="0" y="18" width="60" height="6" rx="2" fill="#dcb07f"/><rect x="0" y="32" width="60" height="6" rx="2" fill="#dcb07f"/></svg>`,
+  house: `<svg viewBox="0 0 90 90"><rect x="16" y="40" width="58" height="46" fill="#fff4e0"/><path d="M8 44 L45 12 L82 44Z" fill="#e0574a"/><rect x="38" y="58" width="14" height="28" rx="2" fill="#a8744f"/><rect x="22" y="52" width="11" height="11" fill="#9fd3ef"/><rect x="58" y="52" width="11" height="11" fill="#9fd3ef"/></svg>`,
+  dash: `<svg viewBox="0 0 20 60"><rect x="3" y="0" width="14" height="60" rx="6" fill="#fffdf4"/></svg>`
+};
+/* 여행 출발 — 하윤이가 길을 걸어가고, 반짝이가 "같이 가!" 하며 뒤따라와 옆에서 함께 날아감 */
 async function journey(place) {
-  clearStage(); FX.snow = 0;
-  setBg(null);
+  clearStage(); FX.snow = 0; setBg(null);
+  const W = innerWidth, H = innerHeight, portrait = H > W;
+  const hy = H * (portrait ? .40 : .42), cx = W / 2, halfRoad = W * (portrait ? .62 : .44);
   const art = placeArt(place.name), walkName = WALK_NAMES.find(n => S.lib.expressions[n]);
   const J = el('div', 'journey', stage());
   J.innerHTML = `<div class="jSky"></div><div class="jSun"></div>
-    <div class="jCloud" style="top:8%;left:8%"></div><div class="jCloud" style="top:16%;left:62%;transform:scale(.7)"></div><div class="jCloud" style="top:4%;left:38%;transform:scale(.5)"></div>
-    <div class="jDest">${art ? `<img src="${art}">` : `<div class="jDestTxt">${place.name}</div>`}</div>
-    <div class="jHill far">${HILL(150, 90, 130, '#b9d9a6')}</div>
-    <div class="jHill mid">${HILL(170, 120, 150, '#9ccb88')}</div>
-    <div class="jRoadWrap"><div class="jRoad"></div></div>
-    <div class="jBush l"></div><div class="jBush r"></div>
-    <div class="jKidWrap"></div>`;
-  const kidWrap = J.querySelector('.jKidWrap');
+    <div class="jCloud" style="top:9%;left:6%"></div><div class="jCloud" style="top:17%;left:66%;transform:scale(.7)"></div><div class="jCloud" style="top:5%;left:40%;transform:scale(.5)"></div>
+    <div class="jDest" style="top:${hy}px">${art ? `<img src="${art}">` : `<div class="jDestTxt">🎒</div>`}<div class="jDestName">${place.name}</div></div>
+    <div class="jHill" style="top:${hy - H * .08}px">${HILL(150, 70, 120, '#b9d9a6')}</div>
+    <div class="jGround" style="top:${hy}px"></div>
+    <svg class="jRoad" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="M${cx - W * .012} ${hy} L${cx + W * .012} ${hy} L${cx + halfRoad} ${H} L${cx - halfRoad} ${H}Z" fill="#ecd7ab"/>
+      <path d="M${cx - W * .012} ${hy} L${cx - halfRoad} ${H}M${cx + W * .012} ${hy} L${cx + halfRoad} ${H}" stroke="#c9a46e" stroke-width="${.8 * VH()}"/></svg>
+    <div class="jObjs"></div><div class="jKidWrap"><div class="jKidShadow"></div></div>`;
+  const objs = J.querySelector('.jObjs'), kidWrap = J.querySelector('.jKidWrap'), dest = J.querySelector('.jDest');
   if (walkName) { const im = el('img', 'jKid', kidWrap); im.src = await blobUrl(S.lib.expressions[walkName]); }
+  else { const d = el('div', 'jKidTxt', kidWrap); d.textContent = '🚶'; }
+  // 길가 풍경: 멀리서 생겨 점점 가까워짐 (원근: 화면 위치 = 1/거리)
+  const FAR = 26, NEAR = .55, list = [];
+  const spawn = (type, u, z, scale = 1) => {
+    const n = el('div', 'jObj', objs); n.innerHTML = ROADSIDE[type];
+    list.push({ n, u, z, base: scale * (type === 'dash' ? .9 : type === 'flowers' ? 1.2 : type === 'bush' ? 2 : type === 'fence' ? 1.6 : type === 'house' ? 5 : 4.2) * VH() * 10 * (portrait ? .8 : 1), dash: type === 'dash' });
+  };
+  const side = () => (Math.random() < .5 ? -1 : 1);
+  const scenery = z => {
+    const t = Math.random();
+    if (t < .32) spawn('pine', side() * rand(1.35, 2.6), z, rand(.8, 1.2));
+    else if (t < .6) spawn('round', side() * rand(1.4, 2.8), z, rand(.8, 1.15));
+    else if (t < .78) spawn('flowers', side() * rand(1.08, 1.3), z);
+    else if (t < .9) spawn('bush', side() * rand(1.15, 1.6), z);
+    else spawn('fence', side() * rand(1.12, 1.25), z);
+  };
+  for (let z = NEAR + .4; z < FAR; z += 1.1) { scenery(z); scenery(z + .5); }
+  for (let z = NEAR; z < FAR; z += 2) spawn('dash', 0, z);
+  spawn('house', -rand(2.4, 3.2), FAR * .55);
+  let speed = 5.2, last = performance.now(), dashGap = 0, sceneGap = 0, alive = true;
+  const tick = now => {
+    if (!alive) return;
+    const dt = Math.min(.05, (now - last) / 1000) * SPEED; last = now;
+    const dz = speed * dt; dashGap += dz; sceneGap += dz;
+    if (dashGap >= 2) { dashGap -= 2; spawn('dash', 0, FAR); }
+    if (sceneGap >= .55) { sceneGap -= .55; scenery(FAR); }
+    for (let i = list.length - 1; i >= 0; i--) {
+      const o = list[i]; o.z -= dz;
+      if (o.z < NEAR) { o.n.remove(); list.splice(i, 1); continue; }
+      const k = 1 / o.z, y = hy + (H - hy) * k, x = cx + o.u * halfRoad * k, sc = k;
+      const fade = Math.min(1, (FAR - o.z) / 3);
+      o.n.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%) scale(${sc})${o.dash ? ' scaleY(.35)' : ''}`;
+      o.n.style.width = o.base + 'px'; o.n.style.opacity = fade; o.n.style.zIndex = Math.round(1000 - o.z * 10);
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
   gsap.fromTo(J, { opacity: 0 }, { opacity: 1, duration: .6 });
-  // 반짝이는 하윤이 오른쪽 어깨 옆에서 출발
-  Elf.place(walkName ? .56 : .42, .40); Elf.setPose('back'); Elf.face(1); Elf.show(); $('elfWrap').classList.add('bob');
-  const T = 8 / SPEED;
-  const tl = gsap.timeline();
-  tl.fromTo(J.querySelector('.jDest'), { scale: .32, y: '2vh' }, { scale: 1, y: '7vh', duration: T, ease: 'power1.in' }, 0)
-    .to(J.querySelector('.jHill.far'), { scale: 1.18, duration: T, ease: 'none' }, 0)
-    .to(J.querySelector('.jHill.mid'), { scale: 1.45, y: '4vh', duration: T, ease: 'none' }, 0)
-    .to(J.querySelector('.jBush.l'), { scale: 2.6, x: '-26vw', opacity: 0, duration: T * .7, ease: 'power1.in' }, 0)
-    .to(J.querySelector('.jBush.r'), { scale: 2.6, x: '26vw', opacity: 0, duration: T * .7, ease: 'power1.in' }, 0)
-    .to(kidWrap, { scale: .5, y: '-17vh', duration: T, ease: 'sine.inOut' }, 0)
-    .to('#elfWrap', { x: innerWidth * .5 + 5 * VH(), y: innerHeight * .26, scale: .6, duration: T, ease: 'sine.inOut' }, 0)
-    .to(J.querySelectorAll('.jCloud'), { x: '-6vw', duration: T, ease: 'none' }, 0);
-  aside('go1', { vars: { place: place.name }, voice: 'go1_' + place.name, pose: 'back' });
-  const mid = setTimeout(() => aside('go2', { vars: { place: place.name }, voice: 'go2_' + place.name, pose: 'back' }), T * 520);
-  await new Promise(res => { tl.eventCallback('onComplete', res); tapResolver = () => { tl.progress(1); }; });
-  tapResolver = null; clearTimeout(mid); asideToken++; hideBubble();
+  gsap.to(J.querySelectorAll('.jCloud'), { x: '-5vw', duration: 12, ease: 'none' });
+  // 하윤이는 화면 앞쪽에서 계속 걸어감(세상이 다가옴). 반짝이는 뒤에서 쫓아와 옆에 붙음
+  const kidH = walkName ? (portrait ? 40 : 54) : 20;
+  kidWrap.style.height = kidH + 'vh'; kidWrap.style.left = (portrait ? 44 : 45) + '%';
+  gsap.fromTo(kidWrap, { y: '6vh', opacity: 0 }, { y: 0, opacity: 1, duration: .8 });
+  // 반짝이 목표 위치: 하윤이 머리 오른쪽 옆 (하윤이와 같은 거리에 있도록 크게)
+  const es = Elf.size(), kidX = W * (portrait ? .44 : .45), kidTop = H - kidH * VH();
+  const tx = kidX + kidH * VH() * .16, ty = kidTop - es * .05;
+  document.body.classList.add('bubbleTop');
+  Elf.place(-.3, .62); Elf.show(); gsap.set('#elfWrap', { scale: 1.15 });
+  const T = 10.5 / SPEED;
+  const timers = [];
+  const at = (sec, fn) => timers.push(setTimeout(fn, sec * 1000 / SPEED));
+  at(.4, () => aside('go0', { pose: 'fly' }));
+  at(.6, async () => {
+    gsap.to('#elfWrap', { scale: 1, duration: 2.2 / SPEED, ease: 'sine.inOut' });
+    await Elf.fly(tx / W, ty / H, { dur: 2.2, pose: 'fly', arc: .06 });
+    Elf.setPose('back'); Elf.face(1);
+  });
+  at(3.6, () => aside('go1', { vars: { place: place.name }, voice: 'go1_' + place.name, pose: 'back' }));
+  at(7.0, () => { aside('go2', { vars: { place: place.name }, voice: 'go2_' + place.name, pose: 'back' }); FX.burst(cx, hy - H * .1, 30); Sound.sfx('sparkle'); });
+  const dTl = gsap.timeline();
+  dTl.fromTo(dest, { scale: .28 }, { scale: .55, duration: T * .62, ease: 'none' })
+     .to(dest, { scale: portrait ? 1.6 : 1.35, duration: T * .38, ease: 'power2.in' })
+     .to(J.querySelector('.jHill'), { scale: 1.12, duration: T, ease: 'none' }, 0);
+  const speedUp = gsap.to({}, { duration: T * .38, delay: T * .62, onUpdate() { speed = 5.2 + 7 * this.progress(); } });
+  await new Promise(res => { dTl.eventCallback('onComplete', res); tapResolver = () => { dTl.progress(1); }; });
+  tapResolver = null; timers.forEach(clearTimeout); speedUp.kill(); asideToken++; hideBubble();
   // 도착: 반짝 빛나며 여행지 안으로
-  FX.burst(innerWidth / 2, innerHeight * .3, 80); Sound.sfx('sparkle');
+  FX.burst(cx, hy, 80); Sound.sfx('sparkle');
   const flash = el('div', 'flash', stage());
-  await new Promise(r => gsap.fromTo(flash, { opacity: 0 }, { opacity: 1, duration: .45, yoyo: true, repeat: 1, onRepeat: () => { J.remove(); gsap.set('#elfWrap', { scale: 1 }); Elf.place(.0, .58); }, onComplete: () => { flash.remove(); r(); } }));
+  await new Promise(r => gsap.fromTo(flash, { opacity: 0 }, { opacity: 1, duration: .45, yoyo: true, repeat: 1,
+    onRepeat: () => { alive = false; J.remove(); document.body.classList.remove('bubbleTop'); gsap.set('#elfWrap', { scale: 1 }); Elf.place(.0, .58); }, onComplete: () => { flash.remove(); r(); } }));
 }
 
 async function travelScene() {
@@ -924,8 +1261,11 @@ async function travelScene() {
   S.visitedMap = true;
   for (;;) {
     clearStage(); setBg('night'); FX.snow = .15;
-    const items = dom.map(p => ({ name: p.name, place: p, ll: PLACES[p.name] || null })).filter(it => it.ll);
-    const unknown = dom.filter(p => !PLACES[p.name]);
+    const near = dom.filter(isNear);
+    const items = dom.filter(p => !isNear(p)).map(p => ({ name: p.name, place: p, ll: placeLL(p) }));
+    // 집 근처(또는 위치를 모르는 곳)는 '동네 나들이' 팻말 하나로
+    if (near.length) items.push({ name: NEAR_TITLE, group: near, ll: [PLACES[HOME][0] - .45, PLACES[HOME][1] - .05], place: { albums: near.flatMap(p => p.albums) } });
+    const unknown = [];
     MapView.show(); MapView.korea(items, true);
     gsap.set('#map', { transformPerspective: 110 * VH(), rotationX: 34, scale: 1.12, y: '4vh', transformOrigin: '50% 72%' });
     await new Promise(r => requestAnimationFrame(r));
@@ -951,6 +1291,13 @@ async function travelScene() {
     if (c.kind === 'other') { Shadow.off(); await MapView.hide(); await journey(c.place); await placeScene(c.place, '🗺 지도로'); continue; }
     // 고른 곳으로 날아가서 지도 안으로 들어가기
     const it = c.it; Sound.sfx('pop');
+    if (it.group) {
+      Shadow.off(); await MapView.hide();
+      const p = await nearPick(it.group); if (!p) continue;
+      await journey(p);
+      await say('place', { pose: 'cheer', vars: { place: p.name }, voice: 'place_' + p.name });
+      await placeScene(p, '🗺 지도로'); continue;
+    }
     await Elf.fly((it.px - Elf.size() * .2) / innerWidth, (it.py - Elf.size() * 1.1) / innerHeight, { dur: 1.8, end: 'point' });
     Shadow.off(); FX.burst(it.px, it.py, 34); Sound.sfx('sparkle');
     gsap.to('.pin,.homePin,.mapOverlay,.mapSide,.backBtn', { opacity: 0, duration: .5 });
@@ -960,6 +1307,26 @@ async function travelScene() {
     await say('place', { pose: 'cheer', vars: { place: it.name }, voice: 'place_' + it.name });
     await placeScene(it.place, '🗺 지도로');
   }
+}
+/* 동네 나들이 고르기 */
+async function nearPick(group) {
+  clearStage(); setBg('night'); FX.snow = .2;
+  Elf.fly(0.0, 0.58, { dur: 1.6, end: 'think' });
+  const box = el('div', 'nearPick', stage());
+  const t = el('div', 'albumTitle', stage()); t.textContent = '🏡 ' + NEAR_TITLE;
+  let resolve; const chosen = new Promise(r => resolve = r);
+  for (const p of group) {
+    const c = el('div', 'nearCard tappable', box);
+    const fr = el('div', 'frame', c); const k = (p.albums.find(a => a.photos.length) || { photos: [] }).photos.find(x => !isVideo(x)) || p.albums[0].photos[0];
+    el('div', 'nearName', c).textContent = p.name;
+    if (p.albums.some(a => a.isNew)) el('div', 'newBadge', c).textContent = 'NEW';
+    c.onclick = () => { Sound.sfx('pop'); resolve(p); };
+    requestAnimationFrame(() => k && fillFrame(fr, k));
+  }
+  gsap.fromTo('.nearCard', { opacity: 0, y: 40, rotation: () => rand(-8, 8) }, { opacity: 1, y: 0, rotation: () => rand(-3, 3), stagger: .1, duration: .6 / SPEED, ease: 'back.out(1.8)' });
+  const back = backButton('🗺 지도로'); back.then(() => resolve(null));
+  aside('n01', { pose: 'think' });
+  const p = await chosen; asideToken++; hideBubble(); return p;
 }
 /* 반짝이 그림자 (지도 위) */
 const Shadow = {
@@ -980,7 +1347,7 @@ function layoutPins(items, home) {
   const fixed = { x: home[0], y: home[1] - 4 * VH(), r: 6 * VH() };
   for (let k = 0; k < 160; k++) {
     for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-      const a = items[i], b = items[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, need = R * 2.5;
+      const a = items[i], b = items[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, need = R * 2.9;
       if (d < need) { const m = (need - d) / 2, ux = dx / d, uy = dy / d; a.x -= ux * m; a.y -= uy * m; b.x += ux * m; b.y += uy * m; }
     }
     for (const it of items) { const dx = it.x - fixed.x, dy = it.y - fixed.y, d = Math.hypot(dx, dy) || 1, need = R + fixed.r; if (d < need) { it.x += dx / d * (need - d); it.y += dy / d * (need - d); } }
@@ -996,7 +1363,7 @@ function layoutPins(items, home) {
   Object.assign(hp.style, { left: home[0] + 'px', top: home[1] + 'px' });
   items.forEach((it, i) => {
     const pin = el('div', 'pin tappable', stage()); const art = placeArt(it.name);
-    pin.innerHTML = (art ? `<img src="${art}">` : `<div class="pinTxt">🎒</div>`) + `<div class="pinLabel">${it.name}</div>`;
+    pin.innerHTML = (art ? `<img src="${art}">` : `<div class="pinTxt">${it.group ? '🏡' : '🎒'}</div>`) + `<div class="pinLabel">${it.name}</div>`;
     if (it.place.albums.some(a => a.isNew)) el('span', 'newBadge', pin).textContent = 'NEW';
     Object.assign(pin.style, { left: it.x + 'px', top: it.y + 'px', width: R * 2 + 'px', height: R * 2 + 'px' });
     it.node = pin; it.px = it.x; it.py = it.y;
@@ -1035,6 +1402,7 @@ async function placeScene(place, backLabel) {
   await albumScene({ bg: 'night', shade: '', title: cap, photos: album.photos, caption: cap, backLabel,
     intro: album.memo ? { id: 'memo', text: album.memo, voice: `memo_${place.name}_${album.year}`, pose: 'wave' }
          : album.isNew ? { id: 'newp', vars: { place: place.name }, voice: 'new_' + place.name, pose: 'surprise' } : null,
+    lines: album.year ? RANDOM_LINES : [...RANDOM_LINES, 'r06', 'r06'],   // 연도 구분이 없는 곳: "이건 언제 간 거였지?"
     sceneKey: 'trip:' + place.name + album.year });
 }
 async function globeScene(abroad) {
@@ -1193,12 +1561,13 @@ async function saveSetup() {
       const lines = [add ? `✔ 새 사진 ${la.photos}장을 추가했습니다. (전체 ${lib.photos}장)` : `✔ 사진 ${lib.photos}장을 불러왔습니다.`,
         ...(add && la.albums.length ? [`· 새로 생긴/늘어난 곳: ${la.albums.join(', ')}`] : []),
         ...(add && la.dup ? [`· 이미 있던 사진 ${la.dup}장은 건너뛰었습니다.`] : []),
-        `· 장: ${lib.chapters.map(c => c.title || c.order).join(', ') || '없음'}`,
+        `· 장 순서: ${lib.chapters.map((c, i) => `${i + 1}) ${c.title || c.order}`).join(' → ') || '없음'}`,
         `· 여행지: ${lib.places.map(p => p.name + '(' + p.albums.length + ')').join(', ') || '없음'}`,
         `· 표정: ${Object.keys(lib.expressions).map(n => n + (lib.cutouts && lib.cutouts[n] ? '(오린 사진)' : '')).join(', ') || '없음'}`,
         `· 목소리 ${Object.keys(lib.voices).length}개, 소리 ${Object.keys(lib.sounds).length}개`];
-      const unknown = lib.places.filter(p => !PLACES[p.name]).map(p => p.name);
-      if (unknown.length) lines.push(`<span class="warn">· 지도에 없는 여행지(지도 없이 사진만 보여 줌): ${unknown.join(', ')}</span>`);
+      const nearOnes = lib.places.filter(isNear).map(p => p.name);
+      if (nearOnes.length) lines.push(`· ${NEAR_TITLE}(집 근처·위치 모르는 곳)로 묶음: ${nearOnes.join(', ')}`);
+      if (lib.chapters.some(c => (c.key || '').startsWith('u'))) lines.push(`<span class="warn">· 번호 없는 장 폴더는 사진 날짜 순으로 놓았습니다. 순서가 다르면 폴더 이름 앞에 1_, 2_ 처럼 번호를 붙여 주세요.</span>`);
       if (lib.skipped.length) lines.push(`<span class="warn">· 건너뛴 파일 ${lib.skipped.length}개: ${lib.skipped.slice(0, 5).join(', ')}${lib.skipped.length > 5 ? ' …' : ''}</span>`);
       rep.innerHTML = lines.join('\n');
       $('progText').textContent = '완료!';
@@ -1210,6 +1579,92 @@ async function saveSetup() {
     console.error(e); rep.innerHTML = `<span class="warn">불러오기 실패: ${e.message || e}</span>`;
   } finally { $('saveBtn').disabled = false; }
 }
+/* ---- 반짝이 목소리 녹음 (부모 메뉴) — 녹음은 이 태블릿 안에만 저장 ---- */
+function voiceRows() {
+  const rows = [];
+  const skip = new Set(['go1', 'go2', 'place', 'newp', 'memo', 't01', 't02', 'cN']);
+  for (const id of Object.keys(L)) if (!skip.has(id)) rows.push({ id, text: fillText(L[id]) });
+  S.lib.chapters.forEach((c, i) => { if (c.memo) rows.push({ id: `c${i + 1}_memo`, text: c.memo }); });
+  for (const p of S.lib.places) {
+    rows.push({ id: 'go1_' + p.name, text: fillText(L.go1, { place: p.name }) }, { id: 'go2_' + p.name, text: fillText(L.go2, { place: p.name }) },
+              { id: 'place_' + p.name, text: fillText(L.place, { place: p.name }) }, { id: 'new_' + p.name, text: fillText(L.newp, { place: p.name }) });
+    p.albums.forEach(a => { if (a.memo) rows.push({ id: `memo_${p.name}_${a.year}`, text: a.memo }); });
+  }
+  return rows;
+}
+let recState = null;
+function openVoiceLayer() {
+  $('voiceLayer').classList.remove('hidden');
+  const rate = (S.settings && S.settings.voiceRate) || 1.22; $('vcRate').value = rate; $('vcRateTxt').textContent = rate.toFixed(2) + '배';
+  const list = $('vcList'); list.innerHTML = '';
+  const rows = voiceRows(); let done = 0;
+  rows.forEach(r => {
+    const has = !!S.lib.voices[r.id]; if (has) done++;
+    const row = el('div', 'vcRow' + (has ? ' has' : ''), list);
+    el('span', 'vcId', row).textContent = r.id; el('span', 'vcText', row).textContent = r.text;
+    const rec = el('button', 'vcBtn rec', row); rec.textContent = has ? '● 다시' : '● 녹음';
+    const play = el('button', 'vcBtn', row); play.textContent = '▶'; play.disabled = !has;
+    const del = el('button', 'vcBtn', row); del.textContent = '✕'; del.disabled = !(has && S.lib.voices[r.id].startsWith('rec:'));
+    rec.onclick = () => toggleRec(r, rec, row);
+    play.onclick = async () => { Sound.unlock(); const old = S.sound; S.sound = true; await Sound.playVoice(r.id); S.sound = old; };
+    del.onclick = async () => { delete S.lib.voices[r.id]; await DB.put('kv', 'lib', S.lib); openVoiceLayer(); };
+  });
+  $('vcCount').textContent = `녹음된 대사 ${done} / ${rows.length}`;
+}
+async function toggleRec(r, btn, row) {
+  if (recState) {   // 녹음 멈추기
+    const st = recState; recState = null; st.mr.stop(); return;
+  }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) { $('vcCount').innerHTML = '<span class="warn">마이크를 쓸 수 없습니다. 크롬에서 마이크 사용을 허용해 주세요.</span>'; return; }
+  const mr = new MediaRecorder(stream), chunks = [];
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  mr.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }), key = 'rec:' + r.id;
+    await DB.put('blobs', key, blob); const u = S.urlCache.get(key); if (u) { URL.revokeObjectURL(u); S.urlCache.delete(key); }
+    S.lib.voices[r.id] = key; await DB.put('kv', 'lib', S.lib);
+    openVoiceLayer();
+    Sound.unlock(); const old = S.sound; S.sound = true; await Sound.playVoice(r.id); S.sound = old;   // 바로 들려주기
+  };
+  recState = { mr }; mr.start(); btn.textContent = '■ 멈춤'; row.classList.add('recording');
+}
+/* ---- 영상 넣기: 태블릿에 있는 영상을 골라 사진첩에 더함 (압축 파일 필요 없음) ---- */
+function albumTargets() {
+  const out = [];
+  S.lib.chapters.forEach((c, i) => out.push({ label: c.title || `${i + 1}번째 이야기`, album: c }));
+  S.lib.places.forEach(p => p.albums.forEach(a => out.push({ label: (a.year ? a.year + ' ' : '') + p.name, album: a })));
+  return out;
+}
+function openVideoLayer() {
+  const L2 = $('videoLayer'); L2.classList.remove('hidden');
+  const list = $('vdAlbums'); list.innerHTML = ''; $('vdReport').innerHTML = '';
+  if (!S.lib) { $('vdReport').innerHTML = '<span class="warn">먼저 사진을 불러와 주세요.</span>'; return; }
+  albumTargets().forEach(t => {
+    const b = el('button', 'chip tappable', list); b.textContent = t.label + (t.album.photos.some(isVideo) ? ` 🎬${t.album.photos.filter(isVideo).length}` : '');
+    b.onclick = () => { const inp = $('inVideo'); inp.value = ''; inp.onchange = () => addVideos(t, [...inp.files]); inp.click(); };
+  });
+}
+async function addVideos(t, files) {
+  if (!files.length) return;
+  const rep = $('vdReport'); let ok = 0;
+  try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i]; rep.textContent = `영상 저장 중… ${i + 1} / ${files.length} (${(f.size / 1048576).toFixed(0)}MB)`;
+    try {
+      const key = 'vd:' + (S.lib.nextId = (S.lib.nextId || 5000) + 1);
+      await storeVideo(S.lib, f, key);
+      t.album.photos.push(key); t.album.isNew = true; ok++;
+    } catch (e) { console.error(e); rep.innerHTML = `<span class="warn">${f.name}: 저장 실패 (${e.message || e}) — 태블릿 저장 공간을 확인해 주세요.</span>`; }
+  }
+  if (ok) { S.lib.announceNew = true; S.lib.lastAdd = { photos: ok, dup: 0, albums: [t.label] }; await DB.put('kv', 'lib', S.lib); }
+  let est = '';
+  try { const e = navigator.storage && navigator.storage.estimate && await navigator.storage.estimate(); if (e) est = ` · 앱이 쓰는 공간 ${(e.usage / 1073741824).toFixed(1)}GB`; } catch (e) {}
+  rep.innerHTML = `✔ 「${t.label}」에 영상 ${ok}개를 넣었습니다.${est}`;
+  openVideoLayerRefresh();
+}
+function openVideoLayerRefresh() { const r = $('vdReport').innerHTML; openVideoLayer(); $('vdReport').innerHTML = r; }
 function showStart() {
   $('startTitle').innerHTML = fillText('{이름}이에게<br>찾아온 크리스마스 요정');
   $('startLayer').classList.remove('hidden');
@@ -1217,7 +1672,7 @@ function showStart() {
 function libSummary() {
   if (!S.lib) return '불러온 사진이 없습니다.';
   const d = new Date(S.lib.importedAt);
-  return `사진 ${S.lib.photos}장 · 장 ${S.lib.chapters.length}개 · 여행지 ${S.lib.places.length}곳 · 목소리 ${Object.keys(S.lib.voices).length}개<br>마지막으로 불러온 날: ${d.toLocaleDateString('ko-KR')}`;
+  return `사진·영상 ${S.lib.photos}개(영상 ${S.lib.videos || 0}) · 장 ${S.lib.chapters.length}개 · 여행지 ${S.lib.places.length}곳 · 목소리 ${Object.keys(S.lib.voices).length}개<br>마지막으로 불러온 날: ${d.toLocaleDateString('ko-KR')}`;
 }
 function bindUi() {
   addEventListener('pointerdown', onScreenTap);
@@ -1239,8 +1694,13 @@ function bindUi() {
     const now = Date.now(); taps = taps.filter(t => now - t < 2500); taps.push(now); if (taps.length >= 5) openParent(); });
   g.addEventListener('pointerup', () => { clearTimeout(hold); g.classList.remove('holding'); });
   $('pmClose').onclick = () => $('parentLayer').classList.add('hidden');
+  $('vdClose').onclick = () => { $('videoLayer').classList.add('hidden'); $('libSummary').innerHTML = libSummary(); $('parentLayer').classList.remove('hidden'); };
   const openFrom = mode => { $('parentLayer').classList.add('hidden'); $('startLayer').classList.add('hidden'); $('importReport').innerHTML = ''; $('progress').classList.add('hidden'); openSetup(true, mode); };
   $('pmAdd').onclick = () => openFrom('add');
+  $('pmVideo').onclick = () => { $('parentLayer').classList.add('hidden'); openVideoLayer(); };
+  $('pmVoice').onclick = () => { if (!S.lib) return; $('parentLayer').classList.add('hidden'); openVoiceLayer(); };
+  $('vcClose').onclick = () => { if (recState) { recState.mr.stop(); recState = null; } $('voiceLayer').classList.add('hidden'); $('libSummary').innerHTML = libSummary(); $('parentLayer').classList.remove('hidden'); };
+  $('vcRate').oninput = async () => { const v = +$('vcRate').value; $('vcRateTxt').textContent = v.toFixed(2) + '배'; S.settings.voiceRate = v; await DB.put('kv', 'settings', S.settings); };
   $('pmSetup').onclick = () => openFrom('full');
   $('pmPrologue').onclick = () => { $('parentLayer').classList.add('hidden'); $('startLayer').classList.add('hidden'); Sound.unlock(); Sound.startBgm(); run('prologue'); };
   $('pmRestart').onclick = () => location.reload();

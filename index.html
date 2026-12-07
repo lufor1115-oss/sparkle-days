@@ -73,12 +73,37 @@
       <div id="libSummary" class="note"></div>
       <div class="col">
         <button id="pmAdd" class="bigbtn small">📷 사진 추가하기 (지금 사진 그대로)</button>
+        <button id="pmVideo" class="bigbtn small">🎬 영상 넣기 (태블릿에 있는 영상)</button>
+        <button id="pmVoice" class="bigbtn small">🎙 반짝이 목소리 녹음</button>
         <button id="pmPrologue" class="bigbtn small">✨ 처음 만남 장면 다시 보기</button>
         <button id="pmSetup" class="ghost">전체 다시 설정 (사진을 모두 새로 불러옴)</button>
         <button id="pmRestart" class="ghost">처음 화면으로</button>
         <button id="pmJump" class="bigbtn small">추억 상자로 바로 가기</button>
         <button id="pmClose" class="ghost">닫기</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 목소리 녹음 -->
+  <div id="voiceLayer" class="layer hidden">
+    <div class="panel wide">
+      <h2>🎙 반짝이 목소리 녹음</h2>
+      <p class="note">대사 옆 [● 녹음]을 누르고 말한 뒤 [■ 멈춤]을 누르면 바로 들려줍니다. 녹음한 목소리는 아래 정도만큼 높고 빠르게 바뀌어 요정 목소리처럼 나옵니다. 녹음은 이 태블릿 안에만 저장됩니다.</p>
+      <div class="row"><label style="margin:0">요정 목소리 정도</label><input id="vcRate" type="range" min="1" max="1.45" step="0.01"><span id="vcRateTxt"></span><span id="vcCount" class="note" style="margin:0 0 0 auto"></span></div>
+      <div id="vcList"></div>
+      <div class="row"><button id="vcClose" class="ghost">닫기</button></div>
+    </div>
+  </div>
+
+  <!-- 영상 넣기 -->
+  <div id="videoLayer" class="layer hidden">
+    <div class="panel">
+      <h2>🎬 영상 넣기</h2>
+      <p class="note">영상을 넣을 사진첩을 누른 뒤, 태블릿에 있는 영상을 고르세요(여러 개 가능). 영상은 이 태블릿 안에만 저장됩니다. 1분 영상 1개에 보통 100MB 안팎을 씁니다.</p>
+      <div id="vdAlbums" class="chipWrap"></div>
+      <div id="vdReport" class="note"></div>
+      <input id="inVideo" type="file" accept="video/*" multiple class="hidden">
+      <div class="row"><button id="vdClose" class="ghost">닫기</button></div>
     </div>
   </div>
 </div>
