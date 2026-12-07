@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.5.3';
+const VERSION = 'v1.6.0';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -169,6 +169,7 @@ const DB = {
     });
   },
   get: (store, key) => DB.tx(store, 'readonly', s => s.get(key)),
+  keys: store => DB.tx(store, 'readonly', s => s.getAllKeys()),
   put: (store, key, val) => DB.tx(store, 'readwrite', s => s.put(val, key)),
   clear: store => DB.tx(store, 'readwrite', s => s.clear())
 };
@@ -1701,6 +1702,80 @@ async function saveSetup() {
     console.error(e); rep.innerHTML = `<span class="warn">불러오기 실패: ${e.message || e}</span>`;
   } finally { $('saveBtn').disabled = false; }
 }
+/* =============================================================
+   전체 백업 — 사진·영상·목소리·녹음·설정을 파일 하나로 내보내고, 다른 기기에서 그대로 불러오기
+   파일 구조: "SPARKLE1" + 머리말 길이(8자리 16진수) + 머리말(JSON) + 자료들을 이어 붙임
+   (자료를 메모리에 복사하지 않고 이어 붙이기만 하므로 영상이 커도 태블릿이 버팀)
+   ============================================================= */
+const BK_MAGIC = 'SPARKLE1';
+async function exportBackup() {
+  const out = $('bkReport'); out.textContent = '백업 파일을 만드는 중…';
+  try {
+    const keys = await DB.keys('blobs'), items = [], parts = [];
+    let off = 0;
+    for (let i = 0; i < keys.length; i++) {
+      const b = await DB.get('blobs', keys[i]); if (!(b instanceof Blob)) continue;
+      items.push({ k: keys[i], o: off, n: b.size, t: b.type || '' }); parts.push(b); off += b.size;
+      if (i % 20 === 0) out.textContent = `백업 파일을 만드는 중… ${i + 1} / ${keys.length}`;
+    }
+    const head = JSON.stringify({ v: 1, app: VERSION, made: new Date().toISOString(), settings: S.settings, lib: S.lib, items });
+    const hb = new TextEncoder().encode(head), len = hb.length.toString(16).padStart(8, '0');
+    const blob = new Blob([BK_MAGIC, len, hb, ...parts], { type: 'application/octet-stream' });
+    const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `반짝이_백업_${stamp}.sparkle`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+    out.innerHTML = `✔ 백업 파일을 만들었습니다: 반짝이_백업_${stamp}.sparkle (${(blob.size / 1048576).toFixed(0)}MB, 자료 ${items.length}개)<br>태블릿 "다운로드" 폴더에 저장됩니다. 다른 기기로는 USB 케이블이나 외장 저장장치로 옮겨 주세요.`;
+  } catch (e) { console.error(e); out.innerHTML = `<span class="warn">백업 실패: ${e.message || e}</span>`; }
+}
+let bkPending = null;
+async function readBackupHead(file) {
+  const magic = await file.slice(0, 8).text();
+  if (magic !== BK_MAGIC) throw new Error('반짝이 백업 파일(.sparkle)이 아닙니다');
+  const len = parseInt(await file.slice(8, 16).text(), 16);
+  const head = JSON.parse(await file.slice(16, 16 + len).text());
+  return { head, base: 16 + len };
+}
+async function pickBackup(file) {
+  const out = $('bkReport');
+  try {
+    const { head, base } = await readBackupHead(file);
+    const total = head.items.reduce((a, x) => a + x.n, 0);
+    if (base + total > file.size) throw new Error('파일이 끝까지 옮겨지지 않았습니다(크기가 모자람). 다시 복사해 주세요');
+    bkPending = { file, head, base };
+    const L2 = head.lib || {};
+    out.innerHTML = `백업 내용: ${head.settings ? head.settings.name : ''} · 사진·영상 ${L2.photos || 0}개 · 목소리 ${Object.keys(L2.voices || {}).length}개 · 만든 날 ${String(head.made).slice(0, 10)}<br>` +
+      `<span class="warn">불러오면 이 기기에 지금 있는 사진·목소리는 모두 백업 내용으로 바뀝니다.</span>`;
+    $('bkApply').classList.remove('hidden');
+  } catch (e) { bkPending = null; $('bkApply').classList.add('hidden'); out.innerHTML = `<span class="warn">${e.message || e}</span>`; }
+}
+async function applyBackup() {
+  if (!bkPending) return;
+  const { file, head, base } = bkPending, out = $('bkReport'); $('bkApply').disabled = true;
+  try {
+    try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
+    await DB.clear('blobs'); S.urlCache.forEach(u => URL.revokeObjectURL(u)); S.urlCache.clear();
+    for (let i = 0; i < head.items.length; i++) {
+      const it = head.items[i];
+      await DB.put('blobs', it.k, new Blob([file.slice(base + it.o, base + it.o + it.n)], { type: it.t }));
+      if (i % 10 === 0) out.textContent = `불러오는 중… ${i + 1} / ${head.items.length}`;
+    }
+    const n = (await DB.keys('blobs')).length;
+    if (n !== head.items.length) throw new Error(`자료 수가 맞지 않습니다(${n} / ${head.items.length})`);
+    S.settings = head.settings; S.lib = head.lib;
+    await DB.put('kv', 'settings', S.settings); await DB.put('kv', 'lib', S.lib);
+    await DB.put('kv', 'visits', { count: 0, last: 0, lastGreet: '' });   // 새 기기에서는 처음 만남 장면부터
+    bkPending = null;
+    out.innerHTML = `✔ 불러왔습니다: 자료 ${n}개. "닫기"를 누르면 시작 화면으로 갑니다.`;
+    $('bkApply').classList.add('hidden');
+    $('ver').textContent = VERSION + (S.lib.voiceCredit ? ' · 목소리: ' + S.lib.voiceCredit : '');
+  } catch (e) { console.error(e); out.innerHTML = `<span class="warn">불러오기 실패: ${e.message || e}</span>`; }
+  finally { $('bkApply').disabled = false; }
+}
+function openBackupLayer(fromSetup) {
+  $('backupLayer').classList.remove('hidden'); $('bkReport').innerHTML = ''; $('bkApply').classList.add('hidden'); bkPending = null;
+  $('bkExport').classList.toggle('hidden', !S.lib); $('bkExportNote').classList.toggle('hidden', !S.lib);
+  $('backupLayer').dataset.from = fromSetup ? 'setup' : 'parent';
+}
 /* ---- 반짝이 목소리 녹음 (부모 메뉴) — 녹음은 이 태블릿 안에만 저장 ---- */
 function voiceRows() {
   const rows = [];
@@ -1820,6 +1895,16 @@ function bindUi() {
   const openFrom = mode => { $('parentLayer').classList.add('hidden'); $('startLayer').classList.add('hidden'); $('importReport').innerHTML = ''; $('progress').classList.add('hidden'); openSetup(true, mode); };
   $('pmAdd').onclick = () => openFrom('add');
   $('pmVideo').onclick = () => { $('parentLayer').classList.add('hidden'); openVideoLayer(); };
+  $('pmBackup').onclick = () => { $('parentLayer').classList.add('hidden'); openBackupLayer(false); };
+  $('setupRestore').onclick = () => { $('setupLayer').classList.add('hidden'); openBackupLayer(true); };
+  $('bkExport').onclick = exportBackup;
+  $('bkPick').onclick = () => { const i = $('inBackup'); i.value = ''; i.onchange = () => i.files[0] && pickBackup(i.files[0]); i.click(); };
+  $('bkApply').onclick = applyBackup;
+  $('bkClose').onclick = () => {
+    $('backupLayer').classList.add('hidden');
+    if (S.settings && S.lib) { (async () => { try { await pickHomeBg(); setBg('home'); } catch (e) {} showStart(); })(); }
+    else openSetup(false);
+  };
   $('pmVoice').onclick = () => { if (!S.lib) return; $('parentLayer').classList.add('hidden'); openVoiceLayer(); };
   $('vcClose').onclick = () => { if (recState) { recState.mr.stop(); recState = null; } $('voiceLayer').classList.add('hidden'); $('libSummary').innerHTML = libSummary(); $('parentLayer').classList.remove('hidden'); };
   $('vcRate').oninput = async () => { const v = +$('vcRate').value; $('vcRateTxt').textContent = v.toFixed(2) + '배'; S.settings.voiceRate = v; await DB.put('kv', 'settings', S.settings); };
