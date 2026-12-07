@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.6.0';
+const VERSION = 'v1.6.1';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -170,6 +170,7 @@ const DB = {
   },
   get: (store, key) => DB.tx(store, 'readonly', s => s.get(key)),
   keys: store => DB.tx(store, 'readonly', s => s.getAllKeys()),
+  del: (store, key) => DB.tx(store, 'readwrite', s => s.delete(key)),
   put: (store, key, val) => DB.tx(store, 'readwrite', s => s.put(val, key)),
   clear: store => DB.tx(store, 'readwrite', s => s.clear())
 };
@@ -295,11 +296,17 @@ async function readZipEntries(file) {
     if (parts.some(p => p === '__MACOSX' || p.startsWith('.'))) return;
     entries.push({ parts, e });
   });
-  // 맨 위 폴더(예: 하윤앱사진/) 벗기기
+  // 맨 위 폴더(예: 하윤앱사진/) 벗기기 — 맨 위에 낱개 파일(설명 파일 등)이 섞여 있어도 벗김
   for (let k = 0; k < 2; k++) {
-    if (entries.length && entries.every(x => x.parts.length > 1 && !ROOTS(x.parts[0]) && x.parts[0] === entries[0].parts[0]))
-      entries.forEach(x => x.parts.shift());
+    const inDir = entries.filter(x => x.parts.length > 1), top = inDir.length ? inDir[0].parts[0] : null;
+    if (top && !ROOTS(top) && inDir.every(x => x.parts[0] === top) && inDir.length >= entries.length * 0.9) {
+      entries = entries.filter(x => x.parts.length > 1); entries.forEach(x => x.parts.shift());
+    }
   }
+  // 정해진 폴더(배경·표정·여행·목소리·소리)가 더 깊이 들어 있으면 그 앞의 감싼 폴더를 벗김
+  entries.forEach(x => { const i = x.parts.findIndex(p => RESERVED.includes(p)); if (i > 0 && i < x.parts.length - 1) x.parts = x.parts.slice(i); });
+  // '배경' 폴더 없이 계절 폴더(봄·여름·가을·겨울·크리스마스·생일)만 있는 경우도 배경으로
+  entries.forEach(x => { if (RESERVED.includes(x.parts[0])) return; const i = x.parts.findIndex(p => BG_SLOTS.includes(p)); if (i >= 0 && i === x.parts.length - 2) x.parts = ['배경', ...x.parts.slice(i)]; });
   entries.sort((a, b) => a.parts.join('/').localeCompare(b.parts.join('/'), 'ko', { numeric: true }));
   return entries;
 }
@@ -1217,9 +1224,9 @@ async function findGame() {
   for (let i = 0; i < pool.length && !quit; i++) {
     const url = await blobUrl(pool[i]); const img = await loadImg(url); if (!img) continue;
     const box = el('div', 'findBox tappable', stage());
-    const ar = img.naturalWidth / img.naturalHeight; let h = 70 * VH(), w = h * ar; if (w > 68 * VW()) { w = 68 * VW(); h = w / ar; }
+    const ar = img.naturalWidth / img.naturalHeight; let h = 62 * VH(), w = h * ar; if (w > 64 * VW()) { w = 64 * VW(); h = w / ar; }
     const land = innerWidth > innerHeight, left = land ? 22 * VW() + (76 * VW() - w) / 2 : (innerWidth - w) / 2;
-    Object.assign(box.style, { width: w + 'px', height: h + 'px', left: left + 'px', top: (land ? 6 * VH() : 12 * VH()) + 'px' }); box.appendChild(img);
+    Object.assign(box.style, { width: w + 'px', height: h + 'px', left: left + 'px', top: (land ? 12 * VH() : 14 * VH()) + 'px' }); box.appendChild(img);
     const cnt = el('div', 'findCount', stage()); cnt.textContent = `${i + 1} / ${pool.length}`;
     gsap.fromTo(box, { opacity: 0, scale: .8, rotation: rand(-6, 6) }, { opacity: 1, scale: 1, rotation: rand(-1.5, 1.5), duration: .6 / SPEED, ease: 'back.out(1.6)' });
     aside('f01', { pose: 'think' });
@@ -1776,6 +1783,28 @@ function openBackupLayer(fromSetup) {
   $('bkExport').classList.toggle('hidden', !S.lib); $('bkExportNote').classList.toggle('hidden', !S.lib);
   $('backupLayer').dataset.from = fromSetup ? 'setup' : 'parent';
 }
+/* ---- 사진첩 정리: 잘못 들어간 사진첩 지우기 ---- */
+function openManageLayer() {
+  $('manageLayer').classList.remove('hidden');
+  const list = $('mgList'); list.innerHTML = ''; $('mgReport').textContent = '';
+  const items = [];
+  S.lib.chapters.forEach(c => items.push({ label: (c.title || '장 ' + c.order), kind: '장', album: c, del: () => { S.lib.chapters = S.lib.chapters.filter(x => x !== c); } }));
+  S.lib.places.forEach(p => p.albums.forEach(a => items.push({ label: (a.year ? a.year + ' ' : '') + p.name, kind: '여행', album: a,
+    del: () => { p.albums = p.albums.filter(x => x !== a); if (!p.albums.length) S.lib.places = S.lib.places.filter(x => x !== p); } })));
+  items.forEach(it => {
+    const row = el('div', 'vcRow', list);
+    el('span', 'vcId', row).textContent = it.kind;
+    el('span', 'vcText', row).textContent = `${it.label} — 사진 ${it.album.photos.filter(k => !isVideo(k)).length}장${it.album.photos.some(isVideo) ? ` · 영상 ${it.album.photos.filter(isVideo).length}개` : ''}`;
+    const b = el('button', 'vcBtn', row); b.textContent = '✕ 지우기';
+    b.onclick = async () => {
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 지울까요?'; b.classList.add('rec'); return; }
+      for (const k of it.album.photos) { await DB.del('blobs', k); if (S.lib.posters && S.lib.posters[k]) { await DB.del('blobs', S.lib.posters[k]); delete S.lib.posters[k]; } if (isVideo(k)) S.lib.videos = Math.max(0, (S.lib.videos || 1) - 1); }
+      S.lib.photos = Math.max(0, S.lib.photos - it.album.photos.length);
+      it.del(); await DB.put('kv', 'lib', S.lib);
+      openManageLayer(); $('mgReport').textContent = `✔ 「${it.label}」을(를) 지웠습니다.`;
+    };
+  });
+}
 /* ---- 반짝이 목소리 녹음 (부모 메뉴) — 녹음은 이 태블릿 안에만 저장 ---- */
 function voiceRows() {
   const rows = [];
@@ -1895,6 +1924,8 @@ function bindUi() {
   const openFrom = mode => { $('parentLayer').classList.add('hidden'); $('startLayer').classList.add('hidden'); $('importReport').innerHTML = ''; $('progress').classList.add('hidden'); openSetup(true, mode); };
   $('pmAdd').onclick = () => openFrom('add');
   $('pmVideo').onclick = () => { $('parentLayer').classList.add('hidden'); openVideoLayer(); };
+  $('pmManage').onclick = () => { if (!S.lib) return; $('parentLayer').classList.add('hidden'); openManageLayer(); };
+  $('mgClose').onclick = () => { $('manageLayer').classList.add('hidden'); $('libSummary').innerHTML = libSummary(); $('parentLayer').classList.remove('hidden'); };
   $('pmBackup').onclick = () => { $('parentLayer').classList.add('hidden'); openBackupLayer(false); };
   $('setupRestore').onclick = () => { $('setupLayer').classList.add('hidden'); openBackupLayer(true); };
   $('bkExport').onclick = exportBackup;
