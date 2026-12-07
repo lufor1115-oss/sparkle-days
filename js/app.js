@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.5.1';
+const VERSION = 'v1.5.2';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -323,6 +323,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   for (let fi = 0; fi < files.length; fi++) {
     let entries = await readZipEntries(files[fi]);
     const memos = new Map();
+    for (const x of entries) if (x.parts[0] === '목소리' && /^출처\.txt$/i.test(x.parts[x.parts.length - 1])) lib.voiceCredit = (await x.e.async('string')).trim().split(/\r?\n/)[0].slice(0, 60);
     for (const x of entries) if (/^memo\.txt$|^메모\.txt$/i.test(x.parts[x.parts.length - 1])) {
       memos.set(x.parts.slice(0, -1).join('/'), (await x.e.async('string')).trim().split(/\r?\n/)[0]);
     }
@@ -1663,7 +1664,7 @@ async function saveSetup() {
     if (file) {
       $('progress').classList.remove('hidden');
       const lib = await importZip(file, (i, n, f, fn) => { $('progBar').style.width = (i / n * 100) + '%'; $('progText').textContent = `${fn > 1 ? `압축 파일 ${f}/${fn} · ` : ''}사진 정리 중… ${i} / ${n}`; }, { merge: add });
-      S.lib = lib;
+      S.lib = lib; $('ver').textContent = VERSION + (lib.voiceCredit ? ' · 목소리: ' + lib.voiceCredit : '');
       const la = lib.lastAdd || { photos: 0, dup: 0, albums: [] };
       const lines = [add ? `✔ 새 사진 ${la.photos}장을 추가했습니다. (전체 ${lib.photos}장)` : `✔ 사진 ${lib.photos}장을 불러왔습니다.`,
         ...(add && la.albums.length ? [`· 새로 생긴/늘어난 곳: ${la.albums.join(', ')}`] : []),
@@ -1817,13 +1818,14 @@ function bindUi() {
 
 async function boot() {
   $('ver').textContent = VERSION;
+  const credit = () => { $('ver').textContent = VERSION + (S.lib && S.lib.voiceCredit ? ' · 목소리: ' + S.lib.voiceCredit : ''); };
   FX.init(); FX.snow = 0.6; setBg('night');
   Elf.place(-0.4, 0.5); $('elfImg').src = 'assets/elf/wave.webp';
   try { const a = localStorage.getItem('auto'); if (a === '0') { S.auto = false; $('autoBtn').textContent = '✋ 직접'; $('autoBtn').classList.add('off'); } } catch (e) {}
   bindUi();
   await DB.open();
   S.settings = await DB.get('kv', 'settings');
-  S.lib = await DB.get('kv', 'lib');
+  S.lib = await DB.get('kv', 'lib'); credit();
   if (!S.settings || !S.lib) openSetup(false); else { try { await pickHomeBg(); setBg('home'); FX.snow = .6; } catch (e) {} showStart(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
