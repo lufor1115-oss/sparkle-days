@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.5.2';
+const VERSION = 'v1.5.3';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -320,6 +320,14 @@ async function importZip(files, onProg, { merge = false } = {}) {
     lib = { chapters: [], expressions: {}, places: [], voices: {}, sounds: {}, albumKeys: [], photos: 0, skipped: [], fileKeys: [], importedAt: Date.now() };
   }
   const seen = new Set(lib.fileKeys);
+  // 압축하지 않은 목소리 파일(p01.mp3 …)을 바로 고른 경우
+  const loose = files.filter(f => AUD_EXT.test(f.name)); files = files.filter(f => !AUD_EXT.test(f.name));
+  for (const f of loose) {
+    const base = f.name.replace(/\.[^.]+$/, '').replace(/\s*\(\d+\)$/, '').trim(), key = 'au:목소리/' + f.name;
+    await DB.put('blobs', key, new Blob([await f.arrayBuffer()], { type: mimeOf(f.name) }));
+    const u = S.urlCache.get(key); if (u) { URL.revokeObjectURL(u); S.urlCache.delete(key); }
+    lib.voices[base] = key; added.voices = (added.voices || 0) + 1;
+  }
   for (let fi = 0; fi < files.length; fi++) {
     let entries = await readZipEntries(files[fi]);
     const memos = new Map();
@@ -336,8 +344,9 @@ async function importZip(files, onProg, { merge = false } = {}) {
         if (AUD_EXT.test(f)) {
           const key = 'au:' + dir.join('/') + '/' + f;
           await DB.put('blobs', key, await x.e.async('blob').then(b => new Blob([b], { type: mimeOf(f) })));
-          if (dir[0] === '목소리') lib.voices[base] = key;
-          else if (dir[0] === '소리') lib.sounds[soundKind(base)] = key;
+          { const u = S.urlCache.get(key); if (u) { URL.revokeObjectURL(u); S.urlCache.delete(key); } }
+          if (dir[0] === '목소리') { lib.voices[base] = key; added.voices = (added.voices || 0) + 1; }
+          else if (dir[0] === '소리') { lib.sounds[soundKind(base)] = key; added.sounds = (added.sounds || 0) + 1; }
           continue;
         }
         if (!IMG_EXT.test(f) && !isVid) { if (!/\.txt$/i.test(f) && !/^~\$/.test(f)) lib.skipped.push(x.parts.join('/')); continue; }
@@ -374,7 +383,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
           if (small.dims) (lib.dims = lib.dims || {})[key] = small.dims;
           if (date) target.date = date;
         }
-        if (target.kind === 'expr') lib.expressions[target.name] = key;
+        if (target.kind === 'expr') { lib.expressions[target.name] = key; added.exprs = (added.exprs || 0) + 1; }
         else if (target.kind === 'bg') {
           const arr = ((lib.bgs = lib.bgs || {})[target.slot] = (lib.bgs[target.slot] || []).filter(b => b.n !== target.name));
           arr.push({ k: key, t: target.time, n: target.name }); added.bgs = (added.bgs || 0) + 1; continue;
@@ -412,7 +421,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   lib.places.sort((a, b) => (a.first || '9').localeCompare(b.first || '9'));
   lib.nextId = n;
   if (added.photos > 0 && (merge || prevKeys.size > 0)) lib.announceNew = true;   // 다음에 반짝이가 "새 사진이 생겼네!"
-  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0 };
+  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0, voices: added.voices || 0, sounds: added.sounds || 0, exprs: added.exprs || 0 };
   await DB.put('kv', 'lib', lib);
   return lib;
 }
@@ -1639,7 +1648,7 @@ async function run(from = 'start') {
    ============================================================= */
 let setupMode = 'full';
 function openSetup(canCancel, mode = 'full') {
-  setupMode = mode;
+  setupMode = mode; setupDone = false;
   $('setupLayer').classList.remove('hidden');
   $('cancelSetup').classList.toggle('hidden', !canCancel);
   const add = mode === 'add';
@@ -1651,7 +1660,9 @@ function openSetup(canCancel, mode = 'full') {
   $('inZip').value = '';
   if (S.settings) { $('inName').value = S.settings.name; $('inBirth').value = S.settings.birth; }
 }
+let setupDone = false;
 async function saveSetup() {
+  if (setupDone) { setupDone = false; $('setupLayer').classList.add('hidden'); showStart(); return; }
   const name = $('inName').value.trim(), birth = $('inBirth').value, files = $('inZip').files, file = files.length ? files : null;
   const rep = $('importReport');
   const add = setupMode === 'add';
@@ -1666,14 +1677,15 @@ async function saveSetup() {
       const lib = await importZip(file, (i, n, f, fn) => { $('progBar').style.width = (i / n * 100) + '%'; $('progText').textContent = `${fn > 1 ? `압축 파일 ${f}/${fn} · ` : ''}사진 정리 중… ${i} / ${n}`; }, { merge: add });
       S.lib = lib; $('ver').textContent = VERSION + (lib.voiceCredit ? ' · 목소리: ' + lib.voiceCredit : '');
       const la = lib.lastAdd || { photos: 0, dup: 0, albums: [] };
-      const lines = [add ? `✔ 새 사진 ${la.photos}장을 추가했습니다. (전체 ${lib.photos}장)` : `✔ 사진 ${lib.photos}장을 불러왔습니다.`,
+      const got = [la.photos ? `사진 ${la.photos}장` : '', la.voices ? `목소리 ${la.voices}개` : '', la.exprs ? `표정 ${la.exprs}장` : '', la.bgs ? `배경 ${la.bgs}장` : '', la.sounds ? `소리 ${la.sounds}개` : ''].filter(Boolean);
+      const lines = [add ? (got.length ? `✔ 넣었습니다: ${got.join(', ')} (전체 사진 ${lib.photos}장)` : `<span class="warn">넣은 것이 없습니다. 압축 파일 안의 폴더 이름(목소리·표정·배경 등)을 확인해 주세요.</span>`) : `✔ 사진 ${lib.photos}장을 불러왔습니다.`,
         ...(add && la.albums.length ? [`· 새로 생긴/늘어난 곳: ${la.albums.join(', ')}`] : []),
         ...(add && la.dup ? [`· 이미 있던 사진 ${la.dup}장은 건너뛰었습니다.`] : []),
         `· 장 순서: ${lib.chapters.map((c, i) => `${i + 1}) ${c.title || c.order}`).join(' → ') || '없음'}`,
         `· 여행지: ${lib.places.map(p => p.name + '(' + p.albums.length + ')').join(', ') || '없음'}`,
         `· 표정: ${Object.keys(lib.expressions).map(n => n + (lib.cutouts && lib.cutouts[n] ? '(오린 사진)' : '')).join(', ') || '없음'}`,
         `· 목소리 ${Object.keys(lib.voices).length}개, 소리 ${Object.keys(lib.sounds).length}개`,
-        `· 계절 배경: ${BG_SLOTS.map(sl => { const l = (lib.bgs || {})[sl] || []; return l.length ? `${sl} ${l.length}장(낮 ${l.filter(b => b.t === '낮').length}·밤 ${l.filter(b => b.t === '밤').length})` : ''; }).filter(Boolean).join(', ') || '없음 — 기본 겨울밤 배경'}`];
+        `· 직접 넣은 계절 배경: ${BG_SLOTS.map(sl => { const l = (lib.bgs || {})[sl] || []; return l.length ? `${sl} ${l.length}장(낮 ${l.filter(b => b.t === '낮').length}·밤 ${l.filter(b => b.t === '밤').length})` : ''; }).filter(Boolean).join(', ') || '없음(앱 기본 계절 그림 사용)'}`];
       const nearOnes = lib.places.filter(isNear).map(p => p.name);
       if (nearOnes.length) lines.push(`· ${NEAR_TITLE}(집 근처·위치 모르는 곳)로 묶음: ${nearOnes.join(', ')}`);
       if (lib.chapters.some(c => (c.key || '').startsWith('u'))) lines.push(`<span class="warn">· 번호 없는 장 폴더는 사진 날짜 순으로 놓았습니다. 순서가 다르면 폴더 이름 앞에 1_, 2_ 처럼 번호를 붙여 주세요.</span>`);
@@ -1682,7 +1694,8 @@ async function saveSetup() {
       $('progText').textContent = '완료!';
     }
     try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
-    await sleep(file ? 1800 : 0);
+    $('ver').textContent = VERSION + (S.lib && S.lib.voiceCredit ? ' · 목소리: ' + S.lib.voiceCredit : '');
+    if (file) { setupDone = true; $('saveBtn').textContent = '확인 — 시작 화면으로'; $('cancelSetup').classList.add('hidden'); return; }
     $('setupLayer').classList.add('hidden'); showStart();
   } catch (e) {
     console.error(e); rep.innerHTML = `<span class="warn">불러오기 실패: ${e.message || e}</span>`;
