@@ -1,5 +1,5 @@
 /* 오프라인 실행용 캐시 — 앱 파일만 저장합니다 (사진은 IndexedDB) */
-const CACHE = 'sparkle-v1.5.0';
+const CACHE = 'sparkle-v1.5.1';
 const FILES = [
   "./",
   "assets/bg/ch1.jpg",
@@ -7,6 +7,16 @@ const FILES = [
   "assets/bg/ch3.jpg",
   "assets/bg/night.jpg",
   "assets/bg/xmas.jpg",
+  "assets/bg/season/autumn_day_1.jpg",
+  "assets/bg/season/autumn_night_1.jpg",
+  "assets/bg/season/bday_any_1.jpg",
+  "assets/bg/season/spring_day_1.jpg",
+  "assets/bg/season/spring_night_1.jpg",
+  "assets/bg/season/summer_day_1.jpg",
+  "assets/bg/season/summer_night_1.jpg",
+  "assets/bg/season/winter_day_1.jpg",
+  "assets/bg/season/xmas_day_1.jpg",
+  "assets/bg/season/xmas_night_1.jpg",
   "assets/elf/bye.webp",
   "assets/elf/map.webp",
   "assets/elf/album.webp",

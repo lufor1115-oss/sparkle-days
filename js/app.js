@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.5.0';
+const VERSION = 'v1.5.1';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -594,6 +594,17 @@ function isBirthdayWeek(d = new Date()) {
   const b = new Date(d.getFullYear(), bm - 1, bd), diff = Math.round((b - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
   return diff >= -3 && diff <= 3;
 }
+const BUILTIN_BGS = (() => {
+  const B = (f, t) => ({ k: 'builtin:' + f, t, u: `assets/bg/season/${f}.jpg` });
+  return {
+    봄: [B('spring_day_1', '낮'), B('spring_night_1', '밤')],
+    여름: [B('summer_day_1', '낮'), B('summer_night_1', '밤')],
+    가을: [B('autumn_day_1', '낮'), B('autumn_night_1', '밤')],
+    겨울: [B('winter_day_1', '낮'), { k: 'builtin:night', t: '밤', u: 'assets/bg/night.jpg' }],
+    크리스마스: [B('xmas_day_1', '낮'), B('xmas_night_1', '밤'), { k: 'builtin:night', t: '밤', u: 'assets/bg/night.jpg' }],
+    생일: [B('bday_any_1', '')]
+  };
+})();
 /** 이번 방문의 집 배경 고르기 → S.home = { url, slot, particle } */
 async function pickHomeBg() {
   const now = new Date(), h = now.getHours(), time = h >= 6 && h < 18 ? '낮' : '밤';
@@ -603,11 +614,9 @@ async function pickHomeBg() {
   if (now.getMonth() === 11) order.push('크리스마스');
   order.push(season);
   let slot = null, list = [];
-  // 기본 겨울밤 그림은 겨울·크리스마스의 '밤' 그림으로 계속 섞여 나옴
-  const NIGHT = { k: 'builtin:night', t: '밤', u: 'assets/bg/night.jpg' };
   for (const sl of order) {
-    const own = bgs[sl] || []; if (!own.length) continue;
-    const all = (sl === '겨울' || sl === '크리스마스') ? [...own, NIGHT] : own;
+    // 앱에 들어 있는 계절 그림 + 태블릿에서 '배경' 폴더로 더한 그림
+    const all = [...(BUILTIN_BGS[sl] || []), ...(bgs[sl] || [])]; if (!all.length) continue;
     const fit = all.filter(b => !b.t || b.t === time);
     slot = sl; list = fit.length ? fit : all; break;
   }
