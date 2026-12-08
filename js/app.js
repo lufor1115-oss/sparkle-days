@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.6.2';
+const VERSION = 'v1.6.3';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -915,7 +915,7 @@ const MapView = {
     this.proj = d3.geoMercator().fitExtent([[W * 0.26, H * 0.04], [W * 0.74, H * 0.96]], box);
     const path = d3.geoPath(this.proj);
     // 기울였을 때 가장자리가 보이지 않도록 바다를 화면보다 넓게
-    let s = this.defs() + `<rect x="${-W}" y="${-H * .3}" width="${W * 3}" height="${H * 1.6}" fill="#c3e2ec"/><rect x="${-W}" y="${-H * .3}" width="${W * 3}" height="${H * 1.6}" filter="url(#paper)"/>`;
+    let s = this.defs() + `<rect x="${-W * 2}" y="${-H * 2.5}" width="${W * 5}" height="${H * 4}" fill="#c3e2ec"/><rect x="${-W * 2}" y="${-H * 2.5}" width="${W * 5}" height="${H * 4}" filter="url(#paper)"/>`;
     s += `<g filter="url(#wc)">`;
     for (const f of this.krGeo.features) {
       const me = f === kr;
