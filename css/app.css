@@ -330,3 +330,7 @@ body.bubbleTop #portrait{bottom:auto;top:0;height:28vh}
   body.bubbleTop #portrait{top:8vh;height:20vh}
   .findCount{top:auto;bottom:2vh}
 }
+
+/* 지도 화면: 기울인 지도 위쪽 너머가 배경 그림 대신 바다색으로 보이게 */
+body.mapMode #bgWrap{background:#c3e2ec}
+body.mapMode #bgWrap > *{opacity:0 !important}

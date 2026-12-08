@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.6.3';
+const VERSION = 'v1.6.5';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -906,8 +906,8 @@ const MapView = {
       <clipPath id="circ"><circle cx="50%" cy="50%" r="50%"/></clipPath>
     </defs>`;
   },
-  show() { this.svg = $('map'); this.svg.classList.remove('hidden'); gsap.fromTo(this.svg, { opacity: 0 }, { opacity: 1, duration: .8 }); },
-  hide() { return new Promise(r => gsap.to('#map', { opacity: 0, duration: .6, onComplete: () => { $('map').classList.add('hidden'); gsap.set('#map', { clearProps: 'transform' }); r(); } })); },
+  show() { this.svg = $('map'); this.svg.classList.remove('hidden'); document.body.classList.add('mapMode'); gsap.fromTo(this.svg, { opacity: 0 }, { opacity: 1, duration: .8 }); },
+  hide() { return new Promise(r => gsap.to('#map', { opacity: 0, duration: .6, onComplete: () => { $('map').classList.add('hidden'); document.body.classList.remove('mapMode'); gsap.set('#map', { clearProps: 'transform' }); r(); } })); },
   korea(places, withDots = false) {
     const W = innerWidth, H = innerHeight;
     const kr = this.krGeo.features.find(f => f.properties.name === 'South Korea');
@@ -915,7 +915,7 @@ const MapView = {
     this.proj = d3.geoMercator().fitExtent([[W * 0.26, H * 0.04], [W * 0.74, H * 0.96]], box);
     const path = d3.geoPath(this.proj);
     // 기울였을 때 가장자리가 보이지 않도록 바다를 화면보다 넓게
-    let s = this.defs() + `<rect x="${-W * 2}" y="${-H * 2.5}" width="${W * 5}" height="${H * 4}" fill="#c3e2ec"/><rect x="${-W * 2}" y="${-H * 2.5}" width="${W * 5}" height="${H * 4}" filter="url(#paper)"/>`;
+    let s = this.defs() + `<rect x="${-W}" y="${-H * .3}" width="${W * 3}" height="${H * 1.6}" fill="#c3e2ec"/><rect x="${-W}" y="${-H * .3}" width="${W * 3}" height="${H * 1.6}" filter="url(#paper)"/>`;
     s += `<g filter="url(#wc)">`;
     for (const f of this.krGeo.features) {
       const me = f === kr;
@@ -1360,7 +1360,7 @@ async function travelScene() {
   const places = S.lib.places.filter(p => p.albums.length);
   const dom = places.filter(p => p.region === '국내'), abroad = places.filter(p => p.region === '해외');
   await MapView.load();
-  let firstTime = !S.visitedMap;
+  let firstTime = !S.visitedMap, relayout = false;
   S.visitedMap = true;
   for (;;) {
     clearStage(); setBg('night'); FX.snow = .15;
@@ -1382,13 +1382,19 @@ async function travelScene() {
     unknown.forEach(p => { const b = el('button', 'chip tappable', side); b.textContent = '🎒 ' + p.name; b.onclick = () => resolve({ kind: 'other', place: p }); });
     if (abroad.length) { const b = el('button', 'chip big tappable', side); b.textContent = '✈ 바다 건너'; b.onclick = () => resolve({ kind: 'abroad' }); }
     const back = backButton('🏠 추억 상자'); back.then(() => resolve({ kind: 'back' }));
+    // 화면 크기가 바뀌면(태블릿 회전·창 크기 변경) 팻말 위치를 다시 계산
+    let rzT = 0; const onRz = () => { clearTimeout(rzT); rzT = setTimeout(() => resolve({ kind: 'relayout' }), 250); };
+    addEventListener('resize', onRz);
     Elf.place(0.03, 0.16); Elf.setPose('map'); Elf.show(); Shadow.on(innerHeight * .2);
-    if (firstTime) {
+    if (relayout) relayout = false;
+    else if (firstTime) {
       firstTime = false;
       const np = places.find(p => p.albums.some(a => a.isNew));
       aside(np ? 'newp' : 't04', np ? { vars: { place: np.name }, voice: 'new_' + np.name, pose: 'surprise' } : { pose: 'map' });
     } else aside('t04', { pose: 'map' });
-    const c = await chosen; asideToken++; hideBubble();
+    const c = await chosen; removeEventListener('resize', onRz); clearTimeout(rzT);
+    if (c.kind === 'relayout') { Shadow.off(); relayout = true; continue; }
+    asideToken++; hideBubble();
     if (c.kind === 'back') { Shadow.off(); await MapView.hide(); return; }
     if (c.kind === 'abroad') { Shadow.off(); await globeScene(abroad); continue; }
     if (c.kind === 'other') { Shadow.off(); await MapView.hide(); await journey(c.place); await placeScene(c.place, '🗺 지도로'); continue; }
