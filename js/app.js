@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.6.5';
+const VERSION = 'v1.6.6';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -365,8 +365,12 @@ async function importZip(files, onProg, { merge = false } = {}) {
           const slot = BG_SLOTS.find(x => dir[1].includes(x)), tag = (dir.slice(2).join('/') + '/' + base);
           if (slot && !isVid) target = { kind: 'bg', slot, time: /밤|저녁|night/i.test(tag) ? '밤' : /낮|아침|day/i.test(tag) ? '낮' : '', name: dir.slice(1).join('/') + '/' + base };
         }
-        else if (top === '여행' && dir.length >= 3) {
-          const region = dir[1].includes('해외') ? '해외' : '국내', sp = splitPlace(dir[2]), year = (dir[3] || '').replace(/[^0-9]/g, '');
+        else if (top === '여행' && dir.length >= 2) {
+          // 여행/국내(해외)/장소/(연도) 가 기본. 국내·해외 폴더를 빼고 여행/장소/(연도) 로 넣어도 읽음
+          const hasRegion = /국내|해외/.test(dir[1]) && dir.length >= 3;
+          const sp = splitPlace(hasRegion ? dir[2] : dir[1]), year = ((hasRegion ? dir[3] : dir[2]) || '').replace(/[^0-9]/g, '');
+          let region = hasRegion ? (dir[1].includes('해외') ? '해외' : '국내') : '국내';
+          if (!hasRegion) { const ll = PLACES[sp.name] || (sp.at && PLACES[sp.at]); if (ll && (ll[0] < 124 || ll[0] > 132 || ll[1] < 32.8 || ll[1] > 38.8)) region = '해외'; }
           target = { kind: 'trip', region, place: sp.name, at: sp.at, year, dirKey: dir.join('/') };
         } else if (top && !RESERVED.includes(top) && dir.length >= 1) {
           // 장 폴더: 「1_하늘채어린이집」처럼 번호가 있으면 번호 순서, 없으면 사진 촬영일 순서
@@ -1904,7 +1908,9 @@ function showStart() {
 function libSummary() {
   if (!S.lib) return '불러온 사진이 없습니다.';
   const d = new Date(S.lib.importedAt);
-  return `사진·영상 ${S.lib.photos}개(영상 ${S.lib.videos || 0}) · 장 ${S.lib.chapters.length}개 · 여행지 ${S.lib.places.length}곳 · 목소리 ${Object.keys(S.lib.voices).length}개<br>마지막으로 불러온 날: ${d.toLocaleDateString('ko-KR')}`;
+  return `사진·영상 ${S.lib.photos}개(영상 ${S.lib.videos || 0}) · 장 ${S.lib.chapters.length}개 · 여행지 ${S.lib.places.length}곳 · 목소리 ${Object.keys(S.lib.voices).length}개<br>마지막으로 불러온 날: ${d.toLocaleDateString('ko-KR')}` +
+    `<br>여행지: ${S.lib.places.map(p => p.name + (p.region === '해외' ? '(해외)' : '')).join(', ') || '없음'}` +
+    (S.lib.skipped && S.lib.skipped.length ? `<br><span class="warn">마지막 불러오기에서 읽지 못한 파일 ${S.lib.skipped.length}개: ${S.lib.skipped.slice(0, 4).join(', ')}${S.lib.skipped.length > 4 ? ' …' : ''}</span>` : '');
 }
 function bindUi() {
   addEventListener('pointerdown', onScreenTap);
