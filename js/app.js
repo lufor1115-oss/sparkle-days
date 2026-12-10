@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.6.8';
+const VERSION = 'v1.6.9';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -174,6 +174,41 @@ const DB = {
   put: (store, key, val) => DB.tx(store, 'readwrite', s => s.put(val, key)),
   clear: store => DB.tx(store, 'readwrite', s => s.clear())
 };
+/* =============================================================
+   사진 목록(lib) 저장 — 같은 브라우저에 앱이 두 창 이상 열려 있을 때
+   오래된 창이 옛 목록으로 덮어써서 장·여행지가 사라지는 것을 막음.
+   저장할 때마다 번호(rev)를 올리고, 내가 읽은 번호와 지금 저장된 번호가 다르면 쓰지 않음.
+   ============================================================= */
+const LibSync = { ch: null, stale: false };
+function saveLib(why, { force = false, lib = S.lib } = {}) {
+  return new Promise((res, rej) => {
+    const t = DB.db.transaction('kv', 'readwrite'), s = t.objectStore('kv');
+    let ok = false;
+    const g = s.get('lib');
+    g.onsuccess = () => {
+      const cur = g.result, curRev = (cur && cur.rev) || 0;
+      if (!force && cur && curRev !== (lib.rev || 0)) return;   // 다른 창이 먼저 새로 저장함 → 덮어쓰지 않음
+      const before = cur ? { places: cur.places.length, chapters: cur.chapters.length } : null;
+      lib.rev = curRev + 1; s.put(lib, 'lib'); ok = true;
+      const lg = s.get('libLog');
+      lg.onsuccess = () => {
+        const log = (lg.result || []).slice(-29);
+        log.push({ t: Date.now(), v: VERSION, why, rev: lib.rev, before, places: lib.places.length, chapters: lib.chapters.length });
+        s.put(log, 'libLog');
+      };
+    };
+    t.oncomplete = () => {
+      if (ok) { try { LibSync.ch && LibSync.ch.postMessage({ rev: lib.rev }); } catch (e) {} res(true); }
+      else { console.warn('lib: 다른 창이 먼저 저장함 — 새로 읽음'); location.reload(); res(false); }
+    };
+    t.onerror = () => rej(t.error);
+  });
+}
+async function libChangedElsewhere() {
+  if (!S.lib) return false;
+  const cur = await DB.get('kv', 'lib');
+  return !!cur && (cur.rev || 0) !== (S.lib.rev || 0);
+}
 async function blobUrl(key) {
   if (!key) return null;
   if (S.urlCache.has(key)) return S.urlCache.get(key);
@@ -447,7 +482,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   lib.nextId = n;
   if (added.photos > 0 && (merge || prevKeys.size > 0)) lib.announceNew = true;   // 다음에 반짝이가 "새 사진이 생겼네!"
   lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0, voices: added.voices || 0, sounds: added.sounds || 0, exprs: added.exprs || 0 };
-  await DB.put('kv', 'lib', lib);
+  await saveLib(merge ? '사진 추가' : '전체 불러오기', { force: true, lib });
   return lib;
 }
 /** 영상 저장 (태블릿 안에만) + 첫 장면 그림 */
@@ -1214,7 +1249,7 @@ function openZoom(list, idx, caption, { lines = RANDOM_LINES } = {}) {
   gsap.fromTo(z, { opacity: 0 }, { opacity: 1, duration: .25 });
   show(1);
 }
-function clearNew(obj) { if (obj && obj.isNew) { obj.isNew = false; DB.put('kv', 'lib', S.lib); } }
+function clearNew(obj) { if (obj && obj.isNew) { obj.isNew = false; saveLib('새 표시 지움'); } }
 async function chapterScene(ch, i) {
   const lineId = 'c' + (i + 1); clearNew(ch);
   await albumScene({ bg: CH_BG[Math.min(i, CH_BG.length - 1)], title: ch.title || `${i + 1}번째 이야기`, photos: ch.photos, caption: ch.title,
@@ -1643,7 +1678,7 @@ async function greeting(v) {
   const now = new Date(), h = now.getHours(), md = (now.getMonth() + 1) * 100 + now.getDate();
   const gap = v.last ? Math.floor((Date.now() - v.last) / 86400000) : 0;
   let id;
-  if (S.lib.announceNew) { id = 'hiNew'; S.lib.announceNew = false; DB.put('kv', 'lib', S.lib); }
+  if (S.lib.announceNew) { id = 'hiNew'; S.lib.announceNew = false; saveLib('새 사진 인사'); }
   else if (md === 1224 || md === 1225) id = 'hiX';
   else if (isBirthdayWeek(now) && v.lastGreet !== 'hiS_생일') id = 'hiS_생일';
   else if (gap >= 3) id = 'hiGap';
@@ -1792,7 +1827,7 @@ async function applyBackup() {
     const n = (await DB.keys('blobs')).length;
     if (n !== head.items.length) throw new Error(`자료 수가 맞지 않습니다(${n} / ${head.items.length})`);
     S.settings = head.settings; S.lib = head.lib;
-    await DB.put('kv', 'settings', S.settings); await DB.put('kv', 'lib', S.lib);
+    await DB.put('kv', 'settings', S.settings); await saveLib('백업 불러오기', { force: true });
     await DB.put('kv', 'visits', { count: 0, last: 0, lastGreet: '' });   // 새 기기에서는 처음 만남 장면부터
     bkPending = null;
     out.innerHTML = `✔ 불러왔습니다: 자료 ${n}개. "닫기"를 누르면 시작 화면으로 갑니다.`;
@@ -1823,7 +1858,7 @@ function openManageLayer() {
       if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 지울까요?'; b.classList.add('rec'); return; }
       for (const k of it.album.photos) { await DB.del('blobs', k); if (S.lib.posters && S.lib.posters[k]) { await DB.del('blobs', S.lib.posters[k]); delete S.lib.posters[k]; } if (isVideo(k)) S.lib.videos = Math.max(0, (S.lib.videos || 1) - 1); }
       S.lib.photos = Math.max(0, S.lib.photos - it.album.photos.length);
-      it.del(); await DB.put('kv', 'lib', S.lib);
+      it.del(); await saveLib('사진첩 지움: ' + it.label);
       openManageLayer(); $('mgReport').textContent = `✔ 「${it.label}」을(를) 지웠습니다.`;
     };
   });
@@ -1856,7 +1891,7 @@ function openVoiceLayer() {
     const del = el('button', 'vcBtn', row); del.textContent = '✕'; del.disabled = !(has && S.lib.voices[r.id].startsWith('rec:'));
     rec.onclick = () => toggleRec(r, rec, row);
     play.onclick = async () => { Sound.unlock(); const old = S.sound; S.sound = true; await Sound.playVoice(r.id); S.sound = old; };
-    del.onclick = async () => { delete S.lib.voices[r.id]; await DB.put('kv', 'lib', S.lib); openVoiceLayer(); };
+    del.onclick = async () => { delete S.lib.voices[r.id]; await saveLib('녹음 지움'); openVoiceLayer(); };
   });
   $('vcCount').textContent = `녹음된 대사 ${done} / ${rows.length}`;
 }
@@ -1873,7 +1908,7 @@ async function toggleRec(r, btn, row) {
     stream.getTracks().forEach(t => t.stop());
     const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }), key = 'rec:' + r.id;
     await DB.put('blobs', key, blob); const u = S.urlCache.get(key); if (u) { URL.revokeObjectURL(u); S.urlCache.delete(key); }
-    S.lib.voices[r.id] = key; await DB.put('kv', 'lib', S.lib);
+    S.lib.voices[r.id] = key; await saveLib('녹음');
     openVoiceLayer();
     Sound.unlock(); const old = S.sound; S.sound = true; await Sound.playVoice(r.id); S.sound = old;   // 바로 들려주기
   };
@@ -1907,7 +1942,7 @@ async function addVideos(t, files) {
       t.album.photos.push(key); t.album.isNew = true; ok++;
     } catch (e) { console.error(e); rep.innerHTML = `<span class="warn">${f.name}: 저장 실패 (${e.message || e}) — 태블릿 저장 공간을 확인해 주세요.</span>`; }
   }
-  if (ok) { S.lib.announceNew = true; S.lib.lastAdd = { photos: ok, dup: 0, albums: [t.label] }; await DB.put('kv', 'lib', S.lib); }
+  if (ok) { S.lib.announceNew = true; S.lib.lastAdd = { photos: ok, dup: 0, albums: [t.label] }; await saveLib('영상 넣기'); }
   let est = '';
   try { const e = navigator.storage && navigator.storage.estimate && await navigator.storage.estimate(); if (e) est = ` · 앱이 쓰는 공간 ${(e.usage / 1073741824).toFixed(1)}GB`; } catch (e) {}
   rep.innerHTML = `✔ 「${t.label}」에 영상 ${ok}개를 넣었습니다.${est}`;
@@ -1918,11 +1953,19 @@ function showStart() {
   $('startTitle').innerHTML = fillText('{이름}이에게<br>찾아온 크리스마스 요정');
   $('startLayer').classList.remove('hidden');
 }
+async function libDropText() {
+  try {
+    const log = (await DB.get('kv', 'libLog')) || [];
+    const d = log.filter(x => x.before && (x.places < x.before.places || x.chapters < x.before.chapters)).slice(-2);
+    return d.map(x => `${new Date(x.t).toLocaleString('ko-KR')} ${x.why}(${x.v}) 여행지 ${x.before.places}→${x.places}, 장 ${x.before.chapters}→${x.chapters}`).join(' / ');
+  } catch (e) { return ''; }
+}
 function libSummary() {
   if (!S.lib) return '불러온 사진이 없습니다.';
   const d = new Date(S.lib.importedAt);
   return `사진·영상 ${S.lib.photos}개(영상 ${S.lib.videos || 0}) · 장 ${S.lib.chapters.length}개 · 여행지 ${S.lib.places.length}곳 · 목소리 ${Object.keys(S.lib.voices).length}개<br>마지막으로 불러온 날: ${d.toLocaleDateString('ko-KR')}` +
     `<br>여행지: ${S.lib.places.map(p => p.name + (p.region === '해외' ? '(해외)' : '')).join(', ') || '없음'}` +
+    (S.libDrop ? `<br><span class="warn">여행지·장이 줄어든 저장 기록: ${S.libDrop}</span>` : '') +
     (S.lib.skipped && S.lib.skipped.length ? `<br><span class="warn">마지막 불러오기에서 읽지 못한 파일 ${S.lib.skipped.length}개: ${S.lib.skipped.slice(0, 4).join(', ')}${S.lib.skipped.length > 4 ? ' …' : ''}</span>` : '');
 }
 function bindUi() {
@@ -1939,7 +1982,7 @@ function bindUi() {
   $('cancelSetup').onclick = () => { $('setupLayer').classList.add('hidden'); if (S.settings && S.lib) showStart(); };
   // 부모 메뉴: 톱니를 2초 길게 누르기 또는 빠르게 5번 누르기 (태블릿 길게 누르기 오작동 대비)
   let hold = null, taps = [], down = 0; const g = $('gearBtn');
-  const openParent = () => { clearTimeout(hold); g.classList.remove('holding'); taps = []; $('libSummary').innerHTML = libSummary(); $('pmVer').textContent = '버전 ' + VERSION; $('parentLayer').classList.remove('hidden'); };
+  const openParent = async () => { clearTimeout(hold); g.classList.remove('holding'); taps = []; S.libDrop = await libDropText(); $('libSummary').innerHTML = libSummary(); $('pmVer').textContent = '버전 ' + VERSION; $('parentLayer').classList.remove('hidden'); };
   g.addEventListener('contextmenu', e => e.preventDefault());
   g.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); down = Date.now(); g.classList.add('holding'); clearTimeout(hold); hold = setTimeout(openParent, 1800);
     const now = Date.now(); taps = taps.filter(t => now - t < 2500); taps.push(now); if (taps.length >= 5) openParent(); });
@@ -1987,8 +2030,14 @@ async function boot() {
       S.lib.photos = Math.max(0, S.lib.photos - c.photos.length);
     }
     S.lib.chapters = S.lib.chapters.filter(c => !/seasonal|background/i.test(c.title || c.dirKey || ''));
-    await DB.put('kv', 'lib', S.lib);
+    await saveLib('옛 배경 장 정리');
   }
+  // 다른 창에서 사진 목록이 바뀌면 이 창은 다음에 화면으로 돌아올 때 새로 읽음
+  try { LibSync.ch = new BroadcastChannel('sparkle-lib'); LibSync.ch.onmessage = e => { if (S.lib && e.data && e.data.rev !== S.lib.rev) LibSync.stale = true; }; } catch (e) {}
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    if (LibSync.stale || await libChangedElsewhere()) location.reload();
+  });
   if (!S.settings || !S.lib) openSetup(false); else { try { await pickHomeBg(); setBg('home'); FX.snow = .6; } catch (e) {} showStart(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
