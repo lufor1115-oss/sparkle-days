@@ -98,7 +98,7 @@ html,body{height:100%;overflow:hidden;background:#0f1640;
 #gearBtn{position:absolute;top:2vh;left:2vh;z-index:35;width:6vh;height:6vh;touch-action:none;-webkit-touch-callout:none;border-radius:50%;border:none;
   background:rgba(255,255,255,.12);color:rgba(255,255,255,.55);font-size:3vh}
 #gearBtn.holding{background:rgba(255,214,107,.6);transition:background 1.8s}
-#ver{position:absolute;left:1vh;bottom:.4vh;font-size:1.4vh;color:rgba(255,255,255,.35);z-index:20;font-family:sans-serif}
+#ver{position:absolute;left:1vh;bottom:.4vh;font-size:1.8vh;color:rgba(255,255,255,.8);text-shadow:0 0 .4vh rgba(0,0,0,.7);z-index:20;font-family:sans-serif}
 
 /* ---------- 레이어 ---------- */
 .layer{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
