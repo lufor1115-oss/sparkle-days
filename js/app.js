@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.6.6';
+const VERSION = 'v1.6.7';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -327,7 +327,19 @@ async function importZip(files, onProg, { merge = false } = {}) {
     await DB.clear('blobs'); S.urlCache.forEach(u => URL.revokeObjectURL(u)); S.urlCache.clear();
     lib = { chapters: [], expressions: {}, places: [], voices: {}, sounds: {}, albumKeys: [], photos: 0, skipped: [], fileKeys: [], importedAt: Date.now() };
   }
-  const seen = new Set(lib.fileKeys);
+  // 이미 넣은 사진 건너뛰기: '지금도 사진첩에 남아 있는 사진'만 건너뜀
+  // (사진첩을 지웠거나 빠진 경우에는 같은 파일을 다시 넣으면 다시 들어가야 함)
+  lib.fileMap = lib.fileMap || {};
+  const liveKeys = new Set([...lib.chapters.flatMap(c => c.photos), ...lib.places.flatMap(p => p.albums.flatMap(a => a.photos))]);
+  const liveAlbums = new Set([...lib.chapters.map(c => 'c|' + (c.key || ('n' + c.order))), ...lib.places.flatMap(p => p.albums.map(a => 't|' + p.region + '|' + p.name + '|' + a.year))]);
+  const legacy = new Set(lib.fileKeys.filter(k => !(k in lib.fileMap)));   // 예전 버전이 남긴 기록(어느 사진인지 모름)
+  const isLive = (fkey, target) => {
+    if (fkey in lib.fileMap) return liveKeys.has(lib.fileMap[fkey]);
+    if (!legacy.has(fkey)) return false;
+    const ak = target.kind === 'chapter' ? 'c|' + target.ckey : target.kind === 'trip' ? 't|' + target.region + '|' + target.place + '|' + target.year : '';
+    return liveAlbums.has(ak);   // 예전 기록은 그 사진첩이 아직 있을 때만 '이미 있음'으로 봄
+  };
+  const seen = new Set();
   // 압축하지 않은 목소리 파일(p01.mp3 …)을 바로 고른 경우
   const loose = files.filter(f => AUD_EXT.test(f.name)); files = files.filter(f => !AUD_EXT.test(f.name));
   for (const f of loose) {
@@ -380,8 +392,8 @@ async function importZip(files, onProg, { merge = false } = {}) {
         }
         if (!target) { lib.skipped.push(x.parts.join('/')); continue; }
         const fkey = x.parts.join('/') + '|' + ((x.e._data && x.e._data.uncompressedSize) || '');
-        if (target.kind !== 'expr' && seen.has(fkey)) { added.dup++; continue; }   // 이미 있는 사진은 건너뜀
-        seen.add(fkey); lib.fileKeys.push(fkey);
+        if (target.kind !== 'expr' && target.kind !== 'bg' && (seen.has(fkey) || isLive(fkey, target))) { added.dup++; continue; }   // 이미 있는 사진은 건너뜀
+        seen.add(fkey); if (!lib.fileKeys.includes(fkey)) lib.fileKeys.push(fkey);
         const raw = await x.e.async('blob');
         let key;
         if (isVid) {
@@ -395,6 +407,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
           if (small.dims) (lib.dims = lib.dims || {})[key] = small.dims;
           if (date) target.date = date;
         }
+        lib.fileMap[fkey] = key;
         if (target.kind === 'expr') { lib.expressions[target.name] = key; added.exprs = (added.exprs || 0) + 1; }
         else if (target.kind === 'bg') {
           const arr = ((lib.bgs = lib.bgs || {})[target.slot] = (lib.bgs[target.slot] || []).filter(b => b.n !== target.name));
