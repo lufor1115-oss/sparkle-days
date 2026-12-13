@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.6.9';
+const VERSION = 'v1.7.0';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -40,7 +40,9 @@ const L = {
   p01:'안녕 {이름}아! 반가워~',
   p02:'나는 눈꽃 요정 반짝이야. 크리스마스가 다가오면 착한 아이를 찾아온단다.',
   p03:'곧 크리스마스인데… {이름}이는 착하게 지내고 있지?',
-  p04:'내가 {이름}이를 보고 있은 지 벌써…',
+  p04:'내가 {이름}이를 지켜본 지 벌써…',
+  p02b:'나는 눈꽃 요정 반짝이야. 착한 아이를 찾아 반짝반짝 날아다닌단다.',
+  p03b:'{이름}이는 요즘 착하게 지내고 있지?',
   p05:'와~ 벌써 이렇게 됐네? 꺄르륵!',
   p06:'우리 함께 {이름}이가 어릴 때 어떻게 지냈는지 같이 볼까?',
   c1:'이때 {이름}이는 정말 꼬마였지!',
@@ -80,6 +82,8 @@ const L = {
   e04:'하지만 걱정 마! {이름}이가 엄마 아빠랑 함께 있을 때면 또 나타날 수 있어.',
   e05:'다음에 또 보고 싶으면 엄마 아빠한테 살짝 말해 줘. 그럼 내가 또 올게!',
   e06:'메리 크리스마스, {이름}아!',
+  e03b:'반짝이는 착한 아이를 스스로 찾아온단다.',
+  e06b:'또 만나자, {이름}아!',
   r06:'이건 언제 간 거였지? {이름}이는 기억나?',
   n01:'여기는 {이름}이네 동네! 어디 가 볼까?',
   hiS_봄:'벚꽃이 활짝 피었어! {이름}아, 봄이 왔나 봐~',
@@ -108,7 +112,7 @@ const EXPR_ALIASES = {
   놀람:['놀람','많이 놀람','깜짝','기쁨','행복함','웃음'],
   깜짝:['많이 놀람','깜짝','놀람','기쁨','행복함'],
   궁금:['궁금','갸웃','궁금함','놀람','기쁨','행복함'],
-  슬픔:['슬픔','아쉬움','속상','시무룩'] };
+  슬픔:['아쉬움','속상','시무룩'] };   // 「슬픔」 사진은 쓰지 않음 — 기쁨 사진을 살짝 흐리게 대신 씀
 const WALK_NAMES = ['걷기', '뒷모습', '걷는'];
 const RANDOM_LINES = ['r01','r02','r03','r04','r05'];
 const NEAR_KM = 30;   // 집에서 이 거리 안의 곳(또는 위치를 모르는 국내 장소)은 '동네 나들이'로 묶음
@@ -419,6 +423,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
           let region = hasRegion ? (dir[1].includes('해외') ? '해외' : '국내') : '국내';
           if (!hasRegion) { const ll = PLACES[sp.name] || (sp.at && PLACES[sp.at]); if (ll && (ll[0] < 124 || ll[0] > 132 || ll[1] < 32.8 || ll[1] > 38.8)) region = '해외'; }
           target = { kind: 'trip', region, place: sp.name, at: sp.at, year, dirKey: dir.join('/') };
+          if (/^(표지|cover)$/i.test(base.trim()) && !isVid) target = { kind: 'cover', place: sp.name };
         } else if (top && !RESERVED.includes(top) && dir.length >= 1) {
           // 장 폴더: 「1_하늘채어린이집」처럼 번호가 있으면 번호 순서, 없으면 사진 촬영일 순서
           const m = top.match(/^(\d+)[\s._-]*(.*)$/);
@@ -427,6 +432,11 @@ async function importZip(files, onProg, { merge = false } = {}) {
         }
         if (!target) { lib.skipped.push(x.parts.join('/')); continue; }
         const fkey = x.parts.join('/') + '|' + ((x.e._data && x.e._data.uncompressedSize) || '');
+        if (target.kind === 'cover') {   // 장소 폴더의 표지.png → 지도 팻말 그림 (이 기기 안에만 저장)
+          const sq = await squareCover(await x.e.async('blob')), ck = 'cv:' + target.place;
+          await DB.put('blobs', ck, sq); { const u = S.urlCache.get(ck); if (u) { URL.revokeObjectURL(u); S.urlCache.delete(ck); } }
+          (lib.covers = lib.covers || {})[target.place] = ck; added.covers = (added.covers || 0) + 1; continue;
+        }
         if (target.kind !== 'expr' && target.kind !== 'bg' && (seen.has(fkey) || isLive(fkey, target))) { added.dup++; continue; }   // 이미 있는 사진은 건너뜀
         seen.add(fkey); if (!lib.fileKeys.includes(fkey)) lib.fileKeys.push(fkey);
         const raw = await x.e.async('blob');
@@ -481,7 +491,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   lib.places.sort((a, b) => (a.first || '9').localeCompare(b.first || '9'));
   lib.nextId = n;
   if (added.photos > 0 && (merge || prevKeys.size > 0)) lib.announceNew = true;   // 다음에 반짝이가 "새 사진이 생겼네!"
-  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0, voices: added.voices || 0, sounds: added.sounds || 0, exprs: added.exprs || 0 };
+  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0, voices: added.voices || 0, sounds: added.sounds || 0, exprs: added.exprs || 0, covers: added.covers || 0 };
   await saveLib(merge ? '사진 추가' : '전체 불러오기', { force: true, lib });
   return lib;
 }
@@ -859,7 +869,11 @@ const Portrait = {
    말풍선
    ============================================================= */
 let typing = null;
+/* 크리스마스 대사는 11~12월에만 — 나머지 달에는 계절 없는 대사(뒤에 b) */
+const XMAS_ALT = { p02: 'p02b', p03: 'p03b', e03: 'e03b', e06: 'e06b' };
+function seasonalId(id, d = new Date()) { const m = d.getMonth() + 1; return (XMAS_ALT[id] && m < 11) ? XMAS_ALT[id] : id; }
 async function say(id, opts = {}) {
+  if (!opts.text && XMAS_ALT[id]) { const sid = seasonalId(id); if (sid !== id) { if (opts.kid === undefined) opts.kid = KID[id]; id = sid; } }
   const text = fillText(opts.text || L[id] || '', opts.vars);
   if (opts.pose) Elf.setPose(opts.pose);
   asideToken++; Sound.stopVoice();
@@ -1005,13 +1019,26 @@ function layoutCallouts(items, center, R, fixed = []) {
     });
   }
 }
-function placeArt(name) { return TRIP_ART[name] ? `assets/trip/${TRIP_ART[name]}.webp` : null; }
+function placeArt(name, group) {
+  const cv = S.lib && S.lib.covers || {}, own = cv[name] && S.urlCache.get(cv[name]);
+  if (own) return own;
+  if (TRIP_ART[name]) return `assets/trip/${TRIP_ART[name]}.webp`;
+  if (group) for (const p of group) { const u = cv[p.name] && S.urlCache.get(cv[p.name]); if (u) return u; }   // 동네 나들이: 묶인 장소의 표지
+  return null;
+}
+async function warmCovers() { const cv = (S.lib && S.lib.covers) || {}; for (const k of Object.values(cv)) { try { await blobUrl(k); } catch (e) {} } }
+async function squareCover(blob) {
+  const bm = await createImageBitmap(blob), side = Math.min(bm.width, bm.height), out = 600;
+  const c = document.createElement('canvas'); c.width = c.height = out;
+  c.getContext('2d').drawImage(bm, (bm.width - side) / 2, (bm.height - side) / 2, side, side, 0, 0, out, out);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', .88));
+}
 function addMapSticker(it, R) {
   const ns = 'http://www.w3.org/2000/svg', svg = $('map');
   const g = document.createElementNS(ns, 'g'); svg.appendChild(g);
   g.innerHTML = `<line x1="${it.p[0]}" y1="${it.p[1]}" x2="${it.x}" y2="${it.y}" stroke="#b08a60" stroke-width="3" stroke-dasharray="2 8" stroke-linecap="round"/>
     <circle cx="${it.p[0]}" cy="${it.p[1]}" r="7" fill="#e0574a" stroke="#fff" stroke-width="3"/>`;
-  const art = placeArt(it.name);
+  const art = placeArt(it.name, it.group);
   const gg = document.createElementNS(ns, 'g'); g.appendChild(gg);
   gg.innerHTML = (art ? `<circle cx="${it.x}" cy="${it.y}" r="${R + 6}" fill="#fff"/><image href="${art}" x="${it.x - R}" y="${it.y - R}" width="${R * 2}" height="${R * 2}"/>`
     : `<circle cx="${it.x}" cy="${it.y}" r="${R * .8 + 6}" fill="#fff"/><circle cx="${it.x}" cy="${it.y}" r="${R * .8}" fill="#f6dfb0"/><text x="${it.x}" y="${it.y + R * .22}" text-anchor="middle" font-size="${R * .7}">🎒</text>`)
@@ -1523,7 +1550,7 @@ function layoutPins(items, home) {
   const hp = el('div', 'homePin', stage()); hp.innerHTML = `<div class="hpLabel">우리 집</div><div class="hpIcon">🏠</div>`;
   Object.assign(hp.style, { left: home[0] + 'px', top: home[1] + 'px' });
   items.forEach((it, i) => {
-    const pin = el('div', 'pin tappable', stage()); const art = placeArt(it.name);
+    const pin = el('div', 'pin tappable', stage()); const art = placeArt(it.name, it.group);
     pin.innerHTML = (art ? `<img src="${art}">` : `<div class="pinTxt">${it.group ? '🏡' : '🎒'}</div>`) + `<div class="pinLabel">${it.name}</div>`;
     if (it.place.albums.some(a => a.isNew)) el('span', 'newBadge', pin).textContent = 'NEW';
     Object.assign(pin.style, { left: it.x + 'px', top: it.y + 'px', width: R * 2 + 'px', height: R * 2 + 'px' });
@@ -1695,6 +1722,7 @@ async function greeting(v) {
 async function run(from = 'start') {
   if (S.running) return; S.running = true; S.giftsFound = 0; S.giftsTotal = 0;
   try {
+    await warmCovers();
     const v = (await DB.get('kv', 'visits')) || { count: 0, last: 0, lastGreet: '' };
     const md = (() => { const d = new Date(); return (d.getMonth() + 1) * 100 + d.getDate(); })();
     const xmasFirst = (md === 1224 || md === 1225) && new Date(v.last || 0).toDateString() !== new Date().toDateString();
@@ -1772,56 +1800,106 @@ async function saveSetup() {
    파일 구조: "SPARKLE1" + 머리말 길이(8자리 16진수) + 머리말(JSON) + 자료들을 이어 붙임
    (자료를 메모리에 복사하지 않고 이어 붙이기만 하므로 영상이 커도 태블릿이 버팀)
    ============================================================= */
-const BK_MAGIC = 'SPARKLE1';
+const BK_MAGIC = 'SPARKLE1', BK_MAGIC2 = 'SPARKLE2', BK_CHUNK = 4 * 1048576;
+/* 암호 백업(SPARKLE2): 암호 → PBKDF2 → AES-GCM. 자료는 4MB씩 잘라 조각마다 잠금(태블릿 메모리 보호)
+   구조: "SPARKLE2" + 소금(16) + 머리말 길이(8자리 16진수) + [iv 12 + 잠긴 머리말] + 잠긴 자료들 */
+async function bkKey(pass, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function bkSeal(key, data) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data); return new Blob([iv, ct]); }
+async function bkOpen(key, blob) { const buf = await blob.arrayBuffer(); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(buf, 0, 12) }, key, new Uint8Array(buf, 12)); }
+async function passHash(pass, saltB64) {
+  const salt = saltB64 ? Uint8Array.from(atob(saltB64), c => c.charCodeAt(0)) : crypto.getRandomValues(new Uint8Array(16));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, base, 256);
+  const b64 = u => btoa(String.fromCharCode(...new Uint8Array(u)));
+  return { salt: b64(salt), hash: b64(bits) };
+}
 async function exportBackup() {
-  const out = $('bkReport'); out.textContent = '백업 파일을 만드는 중…';
+  const out = $('bkReport'), pass = $('bkPass').value.trim(), viewOnly = $('bkViewOnly').checked;
+  if (viewOnly && !pass) { out.innerHTML = '<span class="warn">보기 전용으로 만들려면 암호를 넣어 주세요(부모 메뉴를 여는 암호로도 쓰입니다).</span>'; return; }
+  if (pass && pass.length < 4) { out.innerHTML = '<span class="warn">암호는 4자 이상으로 넣어 주세요.</span>'; return; }
+  out.textContent = '백업 파일을 만드는 중…';
   try {
     const keys = await DB.keys('blobs'), items = [], parts = [];
+    const salt = crypto.getRandomValues(new Uint8Array(16)), key = pass ? await bkKey(pass, salt) : null;
     let off = 0;
     for (let i = 0; i < keys.length; i++) {
       const b = await DB.get('blobs', keys[i]); if (!(b instanceof Blob)) continue;
-      items.push({ k: keys[i], o: off, n: b.size, t: b.type || '' }); parts.push(b); off += b.size;
-      if (i % 20 === 0) out.textContent = `백업 파일을 만드는 중… ${i + 1} / ${keys.length}`;
+      if (key) {
+        const segs = [];
+        for (let p = 0; p < b.size; p += BK_CHUNK) { const sealed = await bkSeal(key, await b.slice(p, p + BK_CHUNK).arrayBuffer()); segs.push(sealed.size); parts.push(sealed); }
+        if (!b.size) { const sealed = await bkSeal(key, new ArrayBuffer(0)); segs.push(sealed.size); parts.push(sealed); }
+        const n = segs.reduce((a, x) => a + x, 0);
+        items.push({ k: keys[i], o: off, n: b.size, t: b.type || '', s: segs }); off += n;
+      } else { items.push({ k: keys[i], o: off, n: b.size, t: b.type || '' }); parts.push(b); off += b.size; }
+      if (i % 10 === 0) out.textContent = `백업 파일을 만드는 중… ${i + 1} / ${keys.length}`;
     }
-    const head = JSON.stringify({ v: 1, app: VERSION, made: new Date().toISOString(), settings: S.settings, lib: S.lib, items });
-    const hb = new TextEncoder().encode(head), len = hb.length.toString(16).padStart(8, '0');
-    const blob = new Blob([BK_MAGIC, len, hb, ...parts], { type: 'application/octet-stream' });
+    const settings = Object.assign({}, S.settings);
+    delete settings.lock;
+    if (viewOnly) settings.lock = await passHash(pass);
+    const head = new TextEncoder().encode(JSON.stringify({ v: key ? 2 : 1, app: VERSION, made: new Date().toISOString(), settings, lib: S.lib, items }));
+    let blob;
+    if (key) {
+      const sh = await bkSeal(key, head), len = sh.size.toString(16).padStart(8, '0');
+      blob = new Blob([BK_MAGIC2, salt, len, sh, ...parts], { type: 'application/octet-stream' });
+    } else {
+      const len = head.length.toString(16).padStart(8, '0');
+      blob = new Blob([BK_MAGIC, len, head, ...parts], { type: 'application/octet-stream' });
+    }
     const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `반짝이_백업_${stamp}.sparkle`;
+    const fname = `반짝이_백업_${stamp}${viewOnly ? '_보기전용' : ''}.sparkle`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 120000);
-    out.innerHTML = `✔ 백업 파일을 만들었습니다: 반짝이_백업_${stamp}.sparkle (${(blob.size / 1048576).toFixed(0)}MB, 자료 ${items.length}개)<br>태블릿 "다운로드" 폴더에 저장됩니다. 다른 기기로는 USB 케이블이나 외장 저장장치로 옮겨 주세요.`;
+    out.innerHTML = `✔ 백업 파일을 만들었습니다: ${fname} (${(blob.size / 1048576).toFixed(0)}MB, 자료 ${items.length}개)` +
+      (key ? '<br>🔒 암호로 잠겼습니다. 카카오톡·구글 드라이브로 보내도 암호 없이는 열 수 없습니다. 암호는 파일과 따로(전화 등으로) 알려 주세요.' : '<br>암호 없는 파일입니다. USB 케이블이나 외장 저장장치로만 옮겨 주세요.') +
+      (viewOnly ? '<br>👀 보기 전용: 받은 기기에서는 부모 메뉴를 열 때 같은 암호를 물어봅니다.' : '');
   } catch (e) { console.error(e); out.innerHTML = `<span class="warn">백업 실패: ${e.message || e}</span>`; }
 }
 let bkPending = null;
-async function readBackupHead(file) {
+async function readBackupHead(file, pass) {
   const magic = await file.slice(0, 8).text();
-  if (magic !== BK_MAGIC) throw new Error('반짝이 백업 파일(.sparkle)이 아닙니다');
-  const len = parseInt(await file.slice(8, 16).text(), 16);
-  const head = JSON.parse(await file.slice(16, 16 + len).text());
-  return { head, base: 16 + len };
+  if (magic === BK_MAGIC) {
+    const len = parseInt(await file.slice(8, 16).text(), 16);
+    return { head: JSON.parse(await file.slice(16, 16 + len).text()), base: 16 + len, key: null };
+  }
+  if (magic !== BK_MAGIC2) throw new Error('반짝이 백업 파일(.sparkle)이 아닙니다');
+  if (!pass) { const e = new Error('암호가 걸린 백업입니다. 암호를 넣고 다시 골라 주세요'); e.needPass = true; throw e; }
+  const salt = new Uint8Array(await file.slice(8, 24).arrayBuffer()), len = parseInt(await file.slice(24, 32).text(), 16);
+  const key = await bkKey(pass, salt);
+  let headBuf; try { headBuf = await bkOpen(key, file.slice(32, 32 + len)); } catch (e) { const er = new Error('암호가 맞지 않습니다'); er.needPass = true; throw er; }
+  return { head: JSON.parse(new TextDecoder().decode(headBuf)), base: 32 + len, key };
 }
 async function pickBackup(file) {
   const out = $('bkReport');
   try {
-    const { head, base } = await readBackupHead(file);
-    const total = head.items.reduce((a, x) => a + x.n, 0);
+    const { head, base, key } = await readBackupHead(file, $('bkPass').value.trim());
+    const total = head.items.reduce((a, x) => a + (x.s ? x.s.reduce((p, q) => p + q, 0) : x.n), 0);
     if (base + total > file.size) throw new Error('파일이 끝까지 옮겨지지 않았습니다(크기가 모자람). 다시 복사해 주세요');
-    bkPending = { file, head, base };
+    bkPending = { file, head, base, key };
     const L2 = head.lib || {};
-    out.innerHTML = `백업 내용: ${head.settings ? head.settings.name : ''} · 사진·영상 ${L2.photos || 0}개 · 목소리 ${Object.keys(L2.voices || {}).length}개 · 만든 날 ${String(head.made).slice(0, 10)}<br>` +
+    out.innerHTML = `백업 내용: ${head.settings ? head.settings.name : ''} · 사진·영상 ${L2.photos || 0}개 · 목소리 ${Object.keys(L2.voices || {}).length}개 · 만든 날 ${String(head.made).slice(0, 10)}${key ? ' · 🔒 암호 확인됨' : ''}${head.settings && head.settings.lock ? ' · 👀 보기 전용' : ''}<br>` +
       `<span class="warn">불러오면 이 기기에 지금 있는 사진·목소리는 모두 백업 내용으로 바뀝니다.</span>`;
     $('bkApply').classList.remove('hidden');
-  } catch (e) { bkPending = null; $('bkApply').classList.add('hidden'); out.innerHTML = `<span class="warn">${e.message || e}</span>`; }
+  } catch (e) { bkPending = null; $('bkApply').classList.add('hidden'); out.innerHTML = `<span class="warn">${e.message || e}</span>`; if (e.needPass) $('bkPass').focus(); }
 }
 async function applyBackup() {
   if (!bkPending) return;
-  const { file, head, base } = bkPending, out = $('bkReport'); $('bkApply').disabled = true;
+  const { file, head, base, key } = bkPending, out = $('bkReport'); $('bkApply').disabled = true;
   try {
     try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
     await DB.clear('blobs'); S.urlCache.forEach(u => URL.revokeObjectURL(u)); S.urlCache.clear();
     for (let i = 0; i < head.items.length; i++) {
       const it = head.items[i];
-      await DB.put('blobs', it.k, new Blob([file.slice(base + it.o, base + it.o + it.n)], { type: it.t }));
+      let blob;
+      if (it.s) {
+        const segs = []; let p = base + it.o;
+        for (const sz of it.s) { segs.push(new Blob([await bkOpen(key, file.slice(p, p + sz))])); p += sz; }
+        blob = new Blob(segs, { type: it.t });
+        if (blob.size !== it.n) throw new Error('자료 크기가 맞지 않습니다: ' + it.k);
+      } else blob = new Blob([file.slice(base + it.o, base + it.o + it.n)], { type: it.t });
+      await DB.put('blobs', it.k, blob);
       if (i % 10 === 0) out.textContent = `불러오는 중… ${i + 1} / ${head.items.length}`;
     }
     const n = (await DB.keys('blobs')).length;
@@ -1830,7 +1908,7 @@ async function applyBackup() {
     await DB.put('kv', 'settings', S.settings); await saveLib('백업 불러오기', { force: true });
     await DB.put('kv', 'visits', { count: 0, last: 0, lastGreet: '' });   // 새 기기에서는 처음 만남 장면부터
     bkPending = null;
-    out.innerHTML = `✔ 불러왔습니다: 자료 ${n}개. "닫기"를 누르면 시작 화면으로 갑니다.`;
+    out.innerHTML = `✔ 불러왔습니다: 자료 ${n}개.${S.settings.lock ? ' 이 기기는 보기 전용입니다(부모 메뉴는 암호로 열림).' : ''} "닫기"를 누르면 시작 화면으로 갑니다.`;
     $('bkApply').classList.add('hidden');
     $('ver').textContent = VERSION + (S.lib.voiceCredit ? ' · 목소리: ' + S.lib.voiceCredit : '');
   } catch (e) { console.error(e); out.innerHTML = `<span class="warn">불러오기 실패: ${e.message || e}</span>`; }
@@ -1840,6 +1918,7 @@ function openBackupLayer(fromSetup) {
   $('backupLayer').classList.remove('hidden'); $('bkReport').innerHTML = ''; $('bkApply').classList.add('hidden'); bkPending = null;
   $('bkExport').classList.toggle('hidden', !S.lib); $('bkExportNote').classList.toggle('hidden', !S.lib);
   $('backupLayer').dataset.from = fromSetup ? 'setup' : 'parent';
+  $('bkPass').value = ''; $('bkViewOnly').checked = false; $('bkViewOnly').parentElement.classList.toggle('hidden', !S.lib);
 }
 /* ---- 사진첩 정리: 잘못 들어간 사진첩 지우기 ---- */
 function openManageLayer() {
@@ -1982,7 +2061,17 @@ function bindUi() {
   $('cancelSetup').onclick = () => { $('setupLayer').classList.add('hidden'); if (S.settings && S.lib) showStart(); };
   // 부모 메뉴: 톱니를 2초 길게 누르기 또는 빠르게 5번 누르기 (태블릿 길게 누르기 오작동 대비)
   let hold = null, taps = [], down = 0; const g = $('gearBtn');
-  const openParent = async () => { clearTimeout(hold); g.classList.remove('holding'); taps = []; S.libDrop = await libDropText(); $('libSummary').innerHTML = libSummary(); $('pmVer').textContent = '버전 ' + VERSION; $('parentLayer').classList.remove('hidden'); };
+  const showParent = async () => { S.libDrop = await libDropText(); $('libSummary').innerHTML = libSummary(); $('pmVer').textContent = '버전 ' + VERSION; $('lockNote').classList.toggle('hidden', !(S.settings && S.settings.lock)); $('parentLayer').classList.remove('hidden'); };
+  const openParent = () => { clearTimeout(hold); g.classList.remove('holding'); taps = [];
+    if (S.settings && S.settings.lock) { $('lkPass').value = ''; $('lkMsg').textContent = ''; $('lockLayer').classList.remove('hidden'); setTimeout(() => $('lkPass').focus(), 50); return; }
+    showParent(); };
+  $('lkOk').onclick = async () => {
+    const h = await passHash($('lkPass').value.trim(), S.settings.lock.salt);
+    if (h.hash !== S.settings.lock.hash) { $('lkMsg').textContent = '암호가 맞지 않습니다'; return; }
+    $('lockLayer').classList.add('hidden'); showParent(); };
+  $('lkPass').addEventListener('keydown', e => { if (e.key === 'Enter') $('lkOk').click(); });
+  $('lkCancel').onclick = () => $('lockLayer').classList.add('hidden');
+  $('lockOff').onclick = async () => { delete S.settings.lock; await DB.put('kv', 'settings', S.settings); $('lockNote').classList.add('hidden'); };
   g.addEventListener('contextmenu', e => e.preventDefault());
   g.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); down = Date.now(); g.classList.add('holding'); clearTimeout(hold); hold = setTimeout(openParent, 1800);
     const now = Date.now(); taps = taps.filter(t => now - t < 2500); taps.push(now); if (taps.length >= 5) openParent(); });

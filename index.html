@@ -72,6 +72,7 @@
     <div class="panel">
       <h2>부모 메뉴 <span id="pmVer" style="font-size:.55em;color:#a08a74;font-weight:normal"></span></h2>
       <div id="libSummary" class="note"></div>
+      <div id="lockNote" class="note hidden">👀 이 기기는 보기 전용입니다. <button id="lockOff" class="ghost">보기 전용 풀기</button></div>
       <div class="col">
         <button id="pmAdd" class="bigbtn small">📷 사진 추가하기 (지금 사진 그대로)</button>
         <button id="pmVideo" class="bigbtn small">🎬 영상 넣기 (태블릿에 있는 영상)</button>
@@ -103,12 +104,24 @@
     <div class="panel">
       <h2>💾 전체 백업 · 다른 기기로 옮기기</h2>
       <p id="bkExportNote" class="note">① 이 기기의 사진·영상·목소리·녹음·설정을 파일 하나(.sparkle)로 만듭니다. 파일은 이 기기 "다운로드" 폴더에 저장됩니다.</p>
+      <label class="note">암호 (가족에게 보낼 때 권장, 4자 이상)<input id="bkPass" type="text" autocomplete="off" placeholder="예: 가족만 아는 숫자 6자리"></label>
+      <label class="note"><input id="bkViewOnly" type="checkbox"> 보기 전용으로 만들기 (부모님·처가용 — 받은 기기에서 사진을 지우거나 바꿀 수 없음)</label>
       <div class="row"><button id="bkExport" class="bigbtn small">백업 파일 만들기</button></div>
-      <p class="note">② 다른 기기에서: 이 화면에서 백업 파일을 고르면 그 기기가 똑같아집니다(그 기기에 있던 사진은 바뀝니다).</p>
+      <p class="note">② 다른 기기에서: 암호가 걸린 파일이면 위 칸에 암호를 먼저 넣고, 백업 파일을 고르면 그 기기가 똑같아집니다(그 기기에 있던 사진은 바뀝니다).</p>
       <div class="row"><button id="bkPick" class="bigbtn small">백업 파일 고르기</button><button id="bkApply" class="bigbtn small hidden">이 백업으로 바꾸기</button></div>
       <input id="inBackup" type="file" class="hidden">
       <div id="bkReport" class="note"></div>
       <div class="row"><button id="bkClose" class="ghost">닫기</button></div>
+    </div>
+  </div>
+
+  <!-- 보기 전용 기기: 부모 메뉴 암호 -->
+  <div id="lockLayer" class="layer hidden">
+    <div class="panel">
+      <h2>🔒 부모 메뉴 암호</h2>
+      <label class="note">백업을 만들 때 넣은 암호<input id="lkPass" type="text" autocomplete="off"></label>
+      <div id="lkMsg" class="note warn"></div>
+      <div class="row"><button id="lkOk" class="bigbtn small">열기</button><button id="lkCancel" class="ghost">닫기</button></div>
     </div>
   </div>
 
