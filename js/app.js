@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.7.0';
+const VERSION = 'v1.7.1';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -95,7 +95,8 @@ const L = {
   f01:'이 사진에서 {이름}이는 어디 있을까? 콕 눌러 봐!',
   f02:'찾았다! 여기 있었네~',
   f03:'와, 금방 찾았네!',
-  f04:'다 찾았다! {이름}이는 찾기 대장이야!'
+  f04:'다 찾았다! {이름}이는 찾기 대장이야!',
+  f05:'음~ 거기는 아니야. 다시 찾아볼까?'
 };
 /* 대사마다 하윤이 표정 (표정 폴더의 파일 이름) */
 const KID = { p01:'깜짝', p02:'기쁨', p03:'궁금', p04:'놀람', p05:'깜짝', p06:'기쁨', c1:'기쁨', c2:'기쁨', c3:'신남', cN:'기쁨',
@@ -103,7 +104,7 @@ const KID = { p01:'깜짝', p02:'기쁨', p03:'궁금', p04:'놀람', p05:'깜�
   h01:'궁금', h02:'궁금', a01:'기쁨', newp:'깜짝', memo:'기쁨', go0:'기쁨', go1:'신남', go2:'깜짝', n01:'신남',
   hi1:'기쁨', hi2:'신남', hi3:'궁금', hi4:'놀람', hiM:'기쁨', hiA:'궁금', hiE:'궁금', hiGap:'놀람', hiNew:'깜짝', hiX:'신남', h03:'궁금',
   hiS_봄:'기쁨', hiS_여름:'신남', hiS_가을:'궁금', hiS_겨울:'궁금', hiS_생일:'신남',
-  f00:'신남', f01:'궁금', f02:'신남', f03:'기쁨', f04:'신남',
+  f00:'신남', f01:'궁금', f02:'신남', f03:'기쁨', f04:'신남', f05:'궁금',
   e01:'기쁨', e02:'슬픔', e03:'슬픔', e04:'기쁨', e05:'기쁨', e06:'신남' };
 /* 표정 이름 → 찾아볼 파일 이름 순서 (표정 폴더에 있는 것 중 앞에서부터) */
 const EXPR_ALIASES = {
@@ -351,6 +352,33 @@ async function readZipEntries(file) {
 }
 /** 압축 파일 여러 개를 한 번에 불러옵니다 (용량이 크면 나눠서 압축 가능) */
 /** merge=true: 지금 사진은 그대로 두고 새 사진만 더함 / false: 전체를 새로 불러옴 */
+/* 폴더 이름만 바꿔 다시 넣은 경우(예: 캠핑 → 캠핑장): 같은 사진(파일 이름+크기)이 다른 이름의 사진첩으로 들어오면
+   예전 사진첩을 지워 두 군데에 생기지 않게 함 */
+function sigOf(fkey) { const [path, size] = fkey.split('|'); return path.split('/').pop() + '|' + (size || ''); }
+async function dropRenamed(lib, plMap, chMap, newSigs) {
+  const albumOf = t => t.kind === 'chapter' ? chMap.get(t.ckey) : (plMap.get(t.region + '|' + t.place) || { albums: new Map() }).albums.get(t.year);
+  const sigTo = new Map(); for (const [sig, t] of newSigs) sigTo.set(sig, albumOf(t));
+  const touched = new Set(sigTo.values());
+  const keySig = {}; for (const [fk, pk] of Object.entries(lib.fileMap || {})) keySig[pk] = sigOf(fk);
+  const gone = [];
+  const check = (album, label) => {
+    if (!album || touched.has(album) || !album.photos.length) return false;
+    const cnt = new Map(); for (const k of album.photos) { const t = sigTo.get(keySig[k]); if (t && t !== album) cnt.set(t, (cnt.get(t) || 0) + 1); }
+    const best = Math.max(0, ...cnt.values());
+    if (best < Math.max(1, Math.ceil(album.photos.length * 0.8))) return false;
+    gone.push(label); return true;
+  };
+  const kill = async album => { for (const k of album.photos) { await DB.del('blobs', k); if (lib.posters && lib.posters[k]) { await DB.del('blobs', lib.posters[k]); delete lib.posters[k]; } }
+    for (const [fk, pk] of Object.entries(lib.fileMap)) if (album.photos.includes(pk)) delete lib.fileMap[fk];
+    lib.photos = Math.max(0, lib.photos - album.photos.length); };
+  for (const [ck, c] of [...chMap]) if (check(c, c.title || ('장 ' + c.order))) { await kill(c); chMap.delete(ck); }
+  for (const [pk, p] of [...plMap]) {
+    for (const [y, a] of [...p.albums]) if (check(a, (y ? y + ' ' : '') + p.name)) { await kill(a); p.albums.delete(y); }
+    if (!p.albums.size) plMap.delete(pk);
+  }
+  return gone;
+}
+
 async function importZip(files, onProg, { merge = false } = {}) {
   files = [...files];
   const prev = await DB.get('kv', 'lib');
@@ -369,6 +397,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   // 이미 넣은 사진 건너뛰기: '지금도 사진첩에 남아 있는 사진'만 건너뜀
   // (사진첩을 지웠거나 빠진 경우에는 같은 파일을 다시 넣으면 다시 들어가야 함)
   lib.fileMap = lib.fileMap || {};
+  const newSigs = [];   // 이번에 새로 들어온 사진의 (파일 이름+크기) — 폴더 이름이 바뀐 사진첩 찾기용
   const liveKeys = new Set([...lib.chapters.flatMap(c => c.photos), ...lib.places.flatMap(p => p.albums.flatMap(a => a.photos))]);
   const liveAlbums = new Set([...lib.chapters.map(c => 'c|' + (c.key || ('n' + c.order))), ...lib.places.flatMap(p => p.albums.map(a => 't|' + p.region + '|' + p.name + '|' + a.year))]);
   const legacy = new Set(lib.fileKeys.filter(k => !(k in lib.fileMap)));   // 예전 버전이 남긴 기록(어느 사진인지 모름)
@@ -437,7 +466,11 @@ async function importZip(files, onProg, { merge = false } = {}) {
           await DB.put('blobs', ck, sq); { const u = S.urlCache.get(ck); if (u) { URL.revokeObjectURL(u); S.urlCache.delete(ck); } }
           (lib.covers = lib.covers || {})[target.place] = ck; added.covers = (added.covers || 0) + 1; continue;
         }
-        if (target.kind !== 'expr' && target.kind !== 'bg' && (seen.has(fkey) || isLive(fkey, target))) { added.dup++; continue; }   // 이미 있는 사진은 건너뜀
+        if ((target.kind === 'expr' || target.kind === 'bg') && fkey in lib.fileMap) {   // 같은 표정·배경 파일이면 다시 넣지 않음(저장 공간·얼굴 기준 재계산 절약)
+          const ok0 = lib.fileMap[fkey], liveE = Object.values(lib.expressions || {}).includes(ok0), liveB = Object.values(lib.bgs || {}).some(a => a.some(b => b.k === ok0));
+          if (liveE || liveB) { added.dup++; continue; }
+        }
+        if (target.kind !== 'expr' && target.kind !== 'bg' && (seen.has(fkey) || isLive(fkey, target))) { added.dup++; if (target.kind === 'chapter' || target.kind === 'trip') newSigs.push([sigOf(fkey), target]); continue; }   // 이미 있는 사진은 건너뜀
         seen.add(fkey); if (!lib.fileKeys.includes(fkey)) lib.fileKeys.push(fkey);
         const raw = await x.e.async('blob');
         let key;
@@ -453,8 +486,10 @@ async function importZip(files, onProg, { merge = false } = {}) {
           if (date) target.date = date;
         }
         lib.fileMap[fkey] = key;
-        if (target.kind === 'expr') { lib.expressions[target.name] = key; added.exprs = (added.exprs || 0) + 1; }
+        if (target.kind === 'chapter' || target.kind === 'trip') newSigs.push([sigOf(fkey), target]);
+        if (target.kind === 'expr') { const was = lib.expressions[target.name]; if (was && was !== key) await DB.del('blobs', was); lib.expressions[target.name] = key; added.exprs = (added.exprs || 0) + 1; }
         else if (target.kind === 'bg') {
+          for (const b of ((lib.bgs || {})[target.slot] || [])) if (b.n === target.name && b.k !== key) await DB.del('blobs', b.k);
           const arr = ((lib.bgs = lib.bgs || {})[target.slot] = (lib.bgs[target.slot] || []).filter(b => b.n !== target.name));
           arr.push({ k: key, t: target.time, n: target.name }); added.bgs = (added.bgs || 0) + 1; continue;
         }
@@ -475,6 +510,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
     }
     entries = null;
   }
+  if (merge && newSigs.length) { const r = await dropRenamed(lib, plMap, chMap, newSigs); added.renamed = r; }
   // 번호 있는 장 먼저(번호 순), 번호 없는 장은 가장 이른 촬영일 순(촬영일이 없는 장은 앞으로)
   lib.chapters = [...chMap.values()].sort((a, b) => {
     const an = a.order != null && !(a.key || '').startsWith('u'), bn = b.order != null && !(b.key || '').startsWith('u');
@@ -491,7 +527,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   lib.places.sort((a, b) => (a.first || '9').localeCompare(b.first || '9'));
   lib.nextId = n;
   if (added.photos > 0 && (merge || prevKeys.size > 0)) lib.announceNew = true;   // 다음에 반짝이가 "새 사진이 생겼네!"
-  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0, voices: added.voices || 0, sounds: added.sounds || 0, exprs: added.exprs || 0, covers: added.covers || 0 };
+  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0, voices: added.voices || 0, sounds: added.sounds || 0, exprs: added.exprs || 0, covers: added.covers || 0, renamed: added.renamed || [] };
   await saveLib(merge ? '사진 추가' : '전체 불러오기', { force: true, lib });
   return lib;
 }
@@ -1071,7 +1107,7 @@ async function prologue() {
   const stopOrbit = Elf.orbit(innerWidth * .5, innerHeight * .34, 40 * VH(), 13 * VH(), 6);
   await countUp();
   stopOrbit();
-  await Elf.fly(0.40, 0.42, { dur: 1.6, end: 'surprise' });
+  await Elf.fly(0.06, 0.52, { dur: 1.6, end: 'surprise' });   // 날짜 카드를 가리지 않게 왼쪽 아래로
   await say('p05', { pose: 'surprise' });
   await say('p06', { pose: 'point', button: '응! 같이 볼래' });
   gsap.to('.statCard', { opacity: 0, scale: .6, duration: .6 });
@@ -1132,7 +1168,8 @@ async function hubScreen(first) {
   const items = [];
   S.lib.chapters.forEach((ch, i) => items.push({ type: 'chapter', ch, i, title: ch.title || `${i + 1}번째 이야기`, bg: CH_BG[Math.min(i, 2)], photo: ch.photos[0] }));
   if (S.lib.places.some(p => p.albums.length)) items.push({ type: 'travel', title: '여행 지도', bg: null });
-  if (findPool().length >= 3) items.push({ type: 'find', title: fillText('{이름}이 찾기 놀이'), bg: 'xmas' });
+  const fp = findPool(), FF = S.lib.faces || {}, fOk = fp.filter(k => FF[k]).length, fDone = fp.every(k => k in FF);
+  if (fp.length >= 3 && !(fDone && fOk < 3)) items.push({ type: 'find', title: fillText('{이름}이 찾기 놀이'), bg: 'xmas' });
   items.push({ type: 'bye', title: '반짝이의 선물', bg: 'xmas' });
   let resolve; const chosen = new Promise(r => resolve = r);
   for (const it of items) {
@@ -1142,7 +1179,7 @@ async function hubScreen(first) {
     if (it.type === 'chapter' && it.photo) { const pol = el('div', 'hubPol', pic); const im = el('img', '', pol); thumbUrl(it.photo).then(u => im.src = u); }
     if (it.type === 'travel') { pic.classList.add('hubMap'); const arts = S.lib.places.map(p => placeArt(p.name)).filter(Boolean).slice(0, 4); arts.forEach((a, k) => { const im = el('img', 'hubTrip', pic); im.src = a; im.style.cssText = `left:${8 + (k % 2) * 46}%;top:${8 + Math.floor(k / 2) * 46}%`; }); if (!arts.length) pic.textContent = '🗺'; }
     if (it.type === 'bye') { const im = el('img', 'hubElf', pic); im.src = 'assets/elf/bye.webp'; }
-    if (it.type === 'find') { pic.classList.add('hubFind'); const pool = findPool(); const pol = el('div', 'hubPol', pic); const im = el('img', '', pol); thumbUrl(pool[0]).then(u => im.src = u); el('div', 'hubGlass', pic).textContent = '🔍'; }
+    if (it.type === 'find') { pic.classList.add('hubFind'); const pool = findPool(), okp = pool.filter(k => (S.lib.faces || {})[k]); const pol = el('div', 'hubPol', pic); const im = el('img', '', pol); thumbUrl(okp[0] || pool[0]).then(u => im.src = u); el('div', 'hubGlass', pic).textContent = '🔍'; }
     const t = el('div', 'hubTitle', c); t.textContent = it.title;
     const key = it.type + (it.i ?? '');
     if (S.visited.has(key)) el('div', 'hubStar', c).textContent = '⭐';
@@ -1287,21 +1324,99 @@ async function chapterScene(ch, i) {
    하윤이 찾기 놀이 — 여럿이 찍은 사진에서 하윤이를 콕!
    (정답 위치는 앱이 모르므로 어디를 눌러도 반짝이가 반응)
    ============================================================= */
+/* ---- 찾기 놀이: 사진 속 여러 얼굴 중 하윤이 얼굴 찾기 (태블릿 안에서만 계산, 사진은 밖으로 나가지 않음) ----
+   기준 얼굴 = 「표정」 사진. 가장 닮은 얼굴이 충분히 닮았고(거리 ≤ 0.40) 두 번째로 닮은 얼굴과 차이가 클 때(≥ 0.08)만
+   그 사진을 놀이에 씀. 확신이 없는 사진(얼굴이 작거나 닮은 친구가 있음)은 놀이에서 뺌 */
+const Face = {
+  ready: null, refs: null, refSig: '',
+  load() {
+    if (!this.ready) this.ready = new Promise((res, rej) => {
+      if (window.faceapi) return res();
+      const sc = document.createElement('script'); sc.src = 'assets/fa/face-api.js'; sc.onload = res; sc.onerror = () => rej(new Error('얼굴 찾기 도구를 불러오지 못했습니다')); document.head.appendChild(sc);
+    }).then(async () => {
+      const u = 'assets/fa'; await faceapi.nets.ssdMobilenetv1.loadFromUri(u); await faceapi.nets.faceLandmark68Net.loadFromUri(u); await faceapi.nets.faceRecognitionNet.loadFromUri(u); return true;
+    }).catch(e => { console.warn(e); this.ready = null; return false; });
+    return this.ready;
+  },
+  canvasOf(img, max, white) {
+    const sc = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+    const g = c.getContext('2d', { willReadFrequently: true }); if (white) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } g.drawImage(img, 0, 0, c.width, c.height); return c;
+  },
+  async refDescs() {
+    const keys = Object.entries(S.lib.expressions || {}).filter(([n]) => !WALK_NAMES.includes(n)).map(([, k]) => k).sort(), sig = keys.join(',');
+    if (this.refs && this.refSig === sig) return this.refs;
+    const out = [];
+    for (const k of keys) {
+      try { const img = await loadImg(await blobUrl(k)); if (!img) continue;
+        const d = await faceapi.detectSingleFace(this.canvasOf(img, 1024, true), new faceapi.SsdMobilenetv1Options({ minConfidence: .4 })).withFaceLandmarks().withFaceDescriptor();
+        if (d) out.push(d.descriptor); } catch (e) { console.warn('ref', e); }
+    }
+    this.refs = out; this.refSig = sig;
+    if (S.lib.facesRef !== sig) { S.lib.faces = {}; S.lib.facesRef = sig; }   // 표정 사진이 바뀌면 다시 계산
+    return out;
+  },
+  async analyze(key) {   // 결과: {x,y,w,h}(0~1 비율) 또는 0(놀이에 안 씀)
+    const F = (S.lib.faces = S.lib.faces || {});
+    if (key in F) return F[key];
+    const refs = await this.refDescs(); if (!refs.length) return null;
+    let r = 0;
+    try {
+      const img = await loadImg(await blobUrl(key));
+      if (img) {
+        const c = this.canvasOf(img, 1280);
+        const ds = await faceapi.detectAllFaces(c, new faceapi.SsdMobilenetv1Options({ minConfidence: .45 })).withFaceLandmarks().withFaceDescriptors();
+        const fs = ds.map(d => ({ d: Math.min(...refs.map(q => faceapi.euclideanDistance(q, d.descriptor))), b: d.detection.box })).sort((a, b) => a.d - b.d);
+        if (fs.length && fs[0].d <= 0.40 && (fs.length < 2 || fs[1].d - fs[0].d >= 0.08)) {
+          const b = fs[0].b; r = { x: b.x / c.width, y: b.y / c.height, w: b.width / c.width, h: b.height / c.height, d: +fs[0].d.toFixed(3) };
+        }
+      }
+    } catch (e) { console.warn('face', key, e); return null; }
+    F[key] = r; return r;
+  }
+};
 function findPool() {
   if (!S.lib) return [];
-  const all = S.lib.chapters.flatMap(c => c.photos).filter(k => !isVideo(k));
-  const d = S.lib.dims || {};
-  const wide = all.filter(k => d[k] && d[k][0] > d[k][1] * 1.15);   // 단체 사진은 대개 가로
-  return wide.length >= 5 ? wide : all;
+  return S.lib.chapters.flatMap(c => c.photos).filter(k => !isVideo(k));
+}
+/* 부모 메뉴를 닫은 뒤 등, 조용할 때 미리 계산해 두기 (한 장씩 쉬어 가며) */
+let facePrepRunning = false;
+async function prepFaces(onStep) {
+  S.facePrepStop = false;
+  if (facePrepRunning || !S.lib || !Object.keys(S.lib.expressions || {}).length) return;
+  facePrepRunning = true;
+  try {
+    if (!(await Face.load())) return;
+    await Face.refDescs();
+    const todo = findPool().filter(k => !((S.lib.faces || {}).hasOwnProperty(k)));
+    for (let i = 0; i < todo.length; i++) {
+      if (S.facePrepStop || (S.running && !S.facePrepAllowed)) break;
+      await Face.analyze(todo[i]); if (onStep) onStep(i + 1, todo.length);
+      await pause(60);
+    }
+    await saveLib('찾기 놀이 준비');
+  } finally { facePrepRunning = false; }
 }
 async function findGame() {
-  const pool = findPool().slice().sort(() => Math.random() - .5).slice(0, 5);
   clearStage(); setBg('xmas', 'soft'); FX.snow = .2;
   await Elf.fly(0.0, 0.6, { end: 'point' });
   let quit = false; const back = backButton('🏠 추억 상자'); back.then(() => { quit = true; if (tapResolver) { const r = tapResolver; tapResolver = null; r(); } });
-  await say('f00', { pose: 'cheer', noWait: false });
+  // 하윤이 얼굴이 확인된 사진만 고름 (처음 한 번은 반짝이가 사진을 살펴보는 시간이 걸림)
+  const wait = el('div', 'findCount', stage()); wait.textContent = '반짝이가 사진 속 ' + fillText('{이름}') + '이를 살펴보는 중…';
+  const ok = await Face.load();
+  let pool = [];
+  if (ok) {
+    S.facePrepAllowed = true;
+    const all = findPool().sort(() => Math.random() - .5);
+    for (const k of all) { if (quit || pool.length >= 5) break; const r = await Face.analyze(k); if (r) pool.push(k); }
+    S.facePrepAllowed = false; saveLib('찾기 놀이 준비');
+  }
+  wait.remove();
+  if (!pool.length && !quit) { await say(null, { text: ok ? '이번에는 찾기 놀이를 할 사진이 없네… 다음에 또 하자!' : '앗, 지금은 찾기 놀이를 할 수 없어. 다음에 또 하자!', pose: 'sad', noVoice: true }); }
+  if (pool.length) await say('f00', { pose: 'cheer', noWait: false });
   for (let i = 0; i < pool.length && !quit; i++) {
     const url = await blobUrl(pool[i]); const img = await loadImg(url); if (!img) continue;
+    const face = S.lib.faces[pool[i]];
     const box = el('div', 'findBox tappable', stage());
     const ar = img.naturalWidth / img.naturalHeight; let h = 62 * VH(), w = h * ar; if (w > 64 * VW()) { w = 64 * VW(); h = w / ar; }
     const land = innerWidth > innerHeight, left = land ? 22 * VW() + (76 * VW() - w) / 2 : (innerWidth - w) / 2;
@@ -1309,22 +1424,33 @@ async function findGame() {
     const cnt = el('div', 'findCount', stage()); cnt.textContent = `${i + 1} / ${pool.length}`;
     gsap.fromTo(box, { opacity: 0, scale: .8, rotation: rand(-6, 6) }, { opacity: 1, scale: 1, rotation: rand(-1.5, 1.5), duration: .6 / SPEED, ease: 'back.out(1.6)' });
     aside('f01', { pose: 'think' });
+    // 맞는 자리: 얼굴 상자를 조금 넓힌 곳 + 그 아래 몸 (아이가 몸을 눌러도 맞게)
+    const hit = (fx, fy) => { const cx = face.x + face.w / 2; return Math.abs(fx - cx) <= face.w * 0.9 && fy >= face.y - face.h * 0.5 && fy <= face.y + face.h * 3.2; };
+    let miss = 0;
     await new Promise(res => {
-      box.onclick = e => {
-        e.stopPropagation(); box.onclick = null;
-        const r = box.getBoundingClientRect(), ring = el('div', 'findRing', box);
-        Object.assign(ring.style, { left: (e.clientX - r.left) + 'px', top: (e.clientY - r.top) + 'px' });
-        gsap.fromTo(ring, { scale: 0 }, { scale: 1, duration: .5, ease: 'back.out(2.4)' });
-        FX.burst(e.clientX, e.clientY, 50, 48); Sound.sfx('pop'); setTimeout(() => Sound.sfx('sparkle'), 120);
-        Elf.setPose('cheer'); aside(Math.random() < .6 ? 'f02' : 'f03', { pose: 'cheer' });
+      const ring = (x, y, good) => { const r = el('div', 'findRing' + (good ? '' : ' miss'), box); Object.assign(r.style, { left: x + 'px', top: y + 'px' }); gsap.fromTo(r, { scale: 0 }, { scale: 1, duration: .5, ease: 'back.out(2.4)' }); if (!good) gsap.to(r, { opacity: 0, delay: .9, duration: .4, onComplete: () => r.remove() }); };
+      const found = (x, y) => {
+        box.onclick = null; ring(x, y, true);
+        const r = box.getBoundingClientRect(); FX.burst(r.left + x, r.top + y, 50, 48); Sound.sfx('pop'); setTimeout(() => Sound.sfx('sparkle'), 120);
+        Elf.setPose('cheer'); aside(miss ? 'f02' : (Math.random() < .6 ? 'f02' : 'f03'), { pose: 'cheer' });
         setTimeout(res, 2600 / SPEED);
+      };
+      box.onclick = e => {
+        e.stopPropagation();
+        const r = box.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+        if (hit(x / r.width, y / r.height)) return found(x, y);
+        miss++; ring(x, y, false); Sound.sfx('pop'); Elf.setPose('think'); aside('f05', { pose: 'think' });
+        if (miss >= 2) {   // 두 번 틀리면 반짝이가 알려 줌
+          box.onclick = null;
+          setTimeout(() => found((face.x + face.w / 2) * r.width, (face.y + face.h / 2) * r.height), 1400 / SPEED);
+        }
       };
       back.then(res);
     });
     asideToken++; hideBubble();
     await new Promise(r => gsap.to([box, cnt], { opacity: 0, x: -60, duration: .4, onComplete: () => { box.remove(); cnt.remove(); r(); } }));
   }
-  if (!quit) { FX.burst(innerWidth / 2, innerHeight * .4, 90); Sound.sfx('sparkle'); await say('f04', { pose: 'cheer' }); }
+  if (!quit && pool.length) { FX.burst(innerWidth / 2, innerHeight * .4, 90); Sound.sfx('sparkle'); await say('f04', { pose: 'cheer' }); }
   await new Promise(r => gsap.to(stage().children, { opacity: 0, duration: .35, onComplete: r }));
 }
 
@@ -1756,7 +1882,7 @@ function openSetup(canCancel, mode = 'full') {
 }
 let setupDone = false;
 async function saveSetup() {
-  if (setupDone) { setupDone = false; $('setupLayer').classList.add('hidden'); showStart(); return; }
+  if (setupDone) { setupDone = false; S.facePrepStop = true; $('setupLayer').classList.add('hidden'); showStart(); return; }   // 남은 얼굴 찾기는 찾기 놀이 때 이어서
   const name = $('inName').value.trim(), birth = $('inBirth').value, files = $('inZip').files, file = files.length ? files : null;
   const rep = $('importReport');
   const add = setupMode === 'add';
@@ -1775,6 +1901,7 @@ async function saveSetup() {
       const lines = [add ? (got.length ? `✔ 넣었습니다: ${got.join(', ')} (전체 사진 ${lib.photos}장)` : `<span class="warn">넣은 것이 없습니다. 압축 파일 안의 폴더 이름(목소리·표정·배경 등)을 확인해 주세요.</span>`) : `✔ 사진 ${lib.photos}장을 불러왔습니다.`,
         ...(add && la.albums.length ? [`· 새로 생긴/늘어난 곳: ${la.albums.join(', ')}`] : []),
         ...(add && la.dup ? [`· 이미 있던 사진 ${la.dup}장은 건너뛰었습니다.`] : []),
+        ...(la.renamed && la.renamed.length ? [`· 폴더 이름이 바뀐 예전 사진첩을 지웠습니다(사진이 두 군데 생기지 않게): ${la.renamed.join(', ')}`] : []),
         `· 장 순서: ${lib.chapters.map((c, i) => `${i + 1}) ${c.title || c.order}`).join(' → ') || '없음'}`,
         `· 여행지: ${lib.places.map(p => p.name + '(' + p.albums.length + ')').join(', ') || '없음'}`,
         `· 표정: ${Object.keys(lib.expressions).map(n => n + (lib.cutouts && lib.cutouts[n] ? '(오린 사진)' : '')).join(', ') || '없음'}`,
@@ -1789,7 +1916,11 @@ async function saveSetup() {
     }
     try { navigator.storage && navigator.storage.persist && await navigator.storage.persist(); } catch (e) {}
     $('ver').textContent = VERSION + (S.lib && S.lib.voiceCredit ? ' · 목소리: ' + S.lib.voiceCredit : '');
-    if (file) { setupDone = true; $('saveBtn').textContent = '확인 — 시작 화면으로'; $('cancelSetup').classList.add('hidden'); return; }
+    if (file) {
+      const fr = el('div', 'note', $('importReport')); fr.textContent = '· 찾기 놀이 준비: 사진 속 ' + fillText('{이름}') + '이 얼굴을 찾는 중…';
+      prepFaces((i, n) => { fr.textContent = `· 찾기 놀이 준비: 사진 속 ${fillText('{이름}')}이 얼굴을 찾는 중… ${i} / ${n}`; })
+        .then(() => { const F = S.lib.faces || {}, all = findPool(); fr.textContent = `· 찾기 놀이 준비 끝: 사진 ${all.length}장 중 ${all.filter(k => F[k]).length}장에서 ${fillText('{이름}')}이 얼굴을 확인했습니다(이 사진들로 놀이를 합니다).`; }).catch(() => {});
+      setupDone = true; $('saveBtn').textContent = '확인 — 시작 화면으로'; $('cancelSetup').classList.add('hidden'); return; }
     $('setupLayer').classList.add('hidden'); showStart();
   } catch (e) {
     console.error(e); rep.innerHTML = `<span class="warn">불러오기 실패: ${e.message || e}</span>`;

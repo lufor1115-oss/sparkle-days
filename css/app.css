@@ -302,6 +302,7 @@ html,body{height:100%;overflow:hidden;background:#0f1640;
 .findBox img{width:100%;height:100%;object-fit:contain;display:block}
 .findRing{position:absolute;width:16vh;height:16vh;margin:-8vh 0 0 -8vh;border-radius:50%;border:.8vh solid #ffd54a;
   box-shadow:0 0 0 .5vh #fff,0 0 3vh #ffe68a;pointer-events:none}
+.findRing.miss{border-color:rgba(255,255,255,.85);box-shadow:none}
 .findCount{position:absolute;right:3vw;top:3vh;font-size:3.2vh;color:#fff;background:rgba(0,0,0,.35);padding:.4vh 2vh;border-radius:99px}
 /* 영상 넣기 */
 .chipWrap{display:flex;flex-wrap:wrap;gap:1.4vh;margin-bottom:2vh}
