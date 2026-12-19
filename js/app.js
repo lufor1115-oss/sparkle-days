@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.7.1';
+const VERSION = 'v1.8.0';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -84,6 +84,17 @@ const L = {
   e06:'메리 크리스마스, {이름}아!',
   e03b:'반짝이는 착한 아이를 스스로 찾아온단다.',
   e06b:'또 만나자, {이름}아!',
+  x01a:'{이름}아, 반짝이가 준비한 선물이 있어! 상자를 콕 눌러 봐!',
+  x01b:'짠! 커다란 선물 상자가 왔어. {이름}이가 열어 볼래?',
+  x02a:'와아~ 올해 {이름}이의 반짝이는 순간들이야!',
+  x02b:'우리가 함께 본 추억들, 다시 한번 볼까?',
+  x03:'{이름}이의 추억으로 만든 반짝반짝 선물 완성!',
+  x04:'그리고… 엄마 아빠가 {이름}이에게 보내는 편지가 있대!',
+  y11:'{이름}아, 사랑해!',
+  y12:'{이름}아, 만나서 정말 반가웠어!',
+  y13:'오늘도 함께해 줘서 고마워, {이름}아!',
+  y14:'{이름}이는 반짝이의 제일 소중한 친구야!',
+  y15:'{이름}아, 꿈속에서 또 만나자!',
   r06:'이건 언제 간 거였지? {이름}이는 기억나?',
   n01:'여기는 {이름}이네 동네! 어디 가 볼까?',
   hiS_봄:'벚꽃이 활짝 피었어! {이름}아, 봄이 왔나 봐~',
@@ -105,7 +116,7 @@ const KID = { p01:'깜짝', p02:'기쁨', p03:'궁금', p04:'놀람', p05:'깜�
   hi1:'기쁨', hi2:'신남', hi3:'궁금', hi4:'놀람', hiM:'기쁨', hiA:'궁금', hiE:'궁금', hiGap:'놀람', hiNew:'깜짝', hiX:'신남', h03:'궁금',
   hiS_봄:'기쁨', hiS_여름:'신남', hiS_가을:'궁금', hiS_겨울:'궁금', hiS_생일:'신남',
   f00:'신남', f01:'궁금', f02:'신남', f03:'기쁨', f04:'신남', f05:'궁금',
-  e01:'기쁨', e02:'슬픔', e03:'슬픔', e04:'기쁨', e05:'기쁨', e06:'신남' };
+  e01:'기쁨', e02:'슬픔', e03:'슬픔', e04:'기쁨', e05:'기쁨', e06:'신남', x01a:'신남', x01b:'궁금', x02a:'놀람', x02b:'기쁨', x03:'신남', x04:'궁금', y11:'기쁨', y12:'기쁨', y13:'기쁨', y14:'신남', y15:'기쁨' };
 /* 표정 이름 → 찾아볼 파일 이름 순서 (표정 폴더에 있는 것 중 앞에서부터) */
 const EXPR_ALIASES = {
   기쁨:['기쁨','행복함','행복','웃음','미소','기본','즐거움','신남'],
@@ -225,7 +236,7 @@ async function blobUrl(key) {
    사진 압축 파일 불러오기
    ============================================================= */
 const IMG_EXT = /\.(jpe?g|png|webp|gif|bmp)$/i, AUD_EXT = /\.(mp3|m4a|aac|ogg|wav)$/i, VID_EXT = /\.(mp4|m4v|mov|webm)$/i;
-const RESERVED = ['표정', '여행', '목소리', '소리', '배경'];
+const RESERVED = ['표정', '여행', '목소리', '소리', '배경', '편지'];
 const BG_SLOTS = ['봄', '여름', '가을', '겨울', '크리스마스', '생일'];
 const ROOTS = s => /^\d+/.test(s) || RESERVED.includes(s);
 /** 사진 촬영일(EXIF) 읽기 — 없으면 '' */
@@ -366,6 +377,7 @@ async function dropRenamed(lib, plMap, chMap, newSigs) {
     const cnt = new Map(); for (const k of album.photos) { const t = sigTo.get(keySig[k]); if (t && t !== album) cnt.set(t, (cnt.get(t) || 0) + 1); }
     const best = Math.max(0, ...cnt.values());
     if (best < Math.max(1, Math.ceil(album.photos.length * 0.8))) return false;
+    const tgt = [...cnt].find(([, v]) => v === best)[0]; if (tgt && !album.isNew) tgt.isNew = false;   // 이름만 바뀐 것이면 'NEW' 표시 안 함
     gone.push(label); return true;
   };
   const kill = async album => { for (const k of album.photos) { await DB.del('blobs', k); if (lib.posters && lib.posters[k]) { await DB.del('blobs', lib.posters[k]); delete lib.posters[k]; } }
@@ -429,8 +441,18 @@ async function importZip(files, onProg, { merge = false } = {}) {
       const f = x.parts[x.parts.length - 1], dir = x.parts.slice(0, -1), base = f.replace(/\.[^.]+$/, '');
       try {
         const isVid = VID_EXT.test(f);
+        if ((AUD_EXT.test(f) || isVid) && dir[0] === '편지') {   // 엄마 아빠 편지(녹음·영상): 마무리 선물 장면에서 하나씩 돌아가며
+          const key = 'lt:' + dir.join('/') + '/' + f;
+          await DB.put('blobs', key, await x.e.async('blob').then(b => new Blob([b], { type: mimeOf(f) })));
+          { const u = S.urlCache.get(key); if (u) { URL.revokeObjectURL(u); S.urlCache.delete(key); } }
+          lib.letters = (lib.letters || []).filter(l => l.k !== key); lib.letters.push({ k: key, video: isVid, name: base });
+          added.letters = (added.letters || 0) + 1; continue;
+        }
+        if (AUD_EXT.test(f) && dir[0] !== '목소리' && dir[0] !== '소리') { lib.skipped.push(x.parts.join('/')); continue; }   // 폴더 밖 녹음 원본 등은 저장하지 않음
         if (AUD_EXT.test(f)) {
-          const key = 'au:' + dir.join('/') + '/' + f;
+          const key = 'au:' + dir.join('/') + '/' + f, akey = 'A|' + x.parts.join('/') + '|' + ((x.e._data && x.e._data.uncompressedSize) || '');
+          if (lib.fileMap[akey] === key && (lib.voices[base] === key || Object.values(lib.sounds).includes(key))) { added.dup++; continue; }   // 같은 목소리 파일은 다시 넣지 않음
+          lib.fileMap[akey] = key;
           await DB.put('blobs', key, await x.e.async('blob').then(b => new Blob([b], { type: mimeOf(f) })));
           { const u = S.urlCache.get(key); if (u) { URL.revokeObjectURL(u); S.urlCache.delete(key); } }
           if (dir[0] === '목소리') { lib.voices[base] = key; added.voices = (added.voices || 0) + 1; }
@@ -527,7 +549,7 @@ async function importZip(files, onProg, { merge = false } = {}) {
   lib.places.sort((a, b) => (a.first || '9').localeCompare(b.first || '9'));
   lib.nextId = n;
   if (added.photos > 0 && (merge || prevKeys.size > 0)) lib.announceNew = true;   // 다음에 반짝이가 "새 사진이 생겼네!"
-  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0, voices: added.voices || 0, sounds: added.sounds || 0, exprs: added.exprs || 0, covers: added.covers || 0, renamed: added.renamed || [] };
+  lib.lastAdd = { photos: added.photos, dup: added.dup, albums: [...added.albums], bgs: added.bgs || 0, voices: added.voices || 0, sounds: added.sounds || 0, exprs: added.exprs || 0, letters: added.letters || 0, covers: added.covers || 0, renamed: added.renamed || [] };
   await saveLib(merge ? '사진 추가' : '전체 불러오기', { force: true, lib });
   return lib;
 }
@@ -539,7 +561,7 @@ async function storeVideo(lib, blob, key) {
   lib.videos = (lib.videos || 0) + 1;
   return key;
 }
-function mimeOf(f) { const e = f.split('.').pop().toLowerCase(); return { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', wav: 'audio/wav' }[e] || 'audio/mpeg'; }
+function mimeOf(f) { const e = f.split('.').pop().toLowerCase(); return { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }[e] || 'audio/mpeg'; }
 function soundKind(base) {
   const b = base.toLowerCase();
   if (/bgm|music|배경/.test(b)) return 'bgm';
@@ -555,7 +577,8 @@ function soundKind(base) {
    ============================================================= */
 /* =============================================================
    오르골 캐럴 (배경음악 파일이 없을 때 앱이 직접 연주)
-   곡: 징글벨(1857), 고요한 밤(1818), Deck the Halls(웨일스 옛 노래) — 모두 저작권이 끝난 곡을 새로 편곡
+   곡: 징글벨(1857), 고요한 밤(1818), Deck the Halls(웨일스 옛 노래), We Wish You a Merry Christmas(영국 옛 노래),
+   Joy to the World(1839) — 모두 저작권이 끝난 곡을 새로 편곡. 틀 때마다 지난번과 다른 곡부터
    ============================================================= */
 const SONGS = [
   { bpm: 118, notes: [[64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,4],[65,1],[65,1],[65,1.5],[65,.5],[65,1],[64,1],[64,1],[64,.5],[64,.5],
@@ -567,6 +590,19 @@ const SONGS = [
     [62,1.5],[64,.5],[65,1],[62,1],[64,1.5],[65,.5],[67,1],[62,1],[64,.5],[66,.5],[67,1],[69,.5],[71,.5],[72,1],[71,1],[69,1],[67,2],
     [67,1.5],[65,.5],[64,1],[62,1],[60,1],[62,1],[64,1],[60,1],[69,.5],[69,.5],[69,.5],[69,.5],[67,1.5],[65,.5],[64,1],[62,1],[60,2]] }
 ];
+SONGS.push(
+  { bpm: 132, notes: [[62,1],[67,1],[67,.5],[69,.5],[67,.5],[66,.5],[64,1],[64,1],[64,1],[69,1],[69,.5],[71,.5],[69,.5],[67,.5],[66,1],[62,1],[62,1],
+    [71,1],[71,.5],[72,.5],[71,.5],[69,.5],[67,1],[64,1],[62,.5],[62,.5],[64,1],[69,1],[66,1],[67,3]] },
+  { bpm: 100, notes: [[74,1],[73,.75],[71,.25],[69,1.5],[67,.5],[66,1],[64,1],[62,1.5],[69,.5],[71,1.5],[71,.5],[73,1.5],[73,.5],[74,3],
+    [74,.5],[74,.5],[73,.5],[71,.5],[69,.5],[69,.75],[67,.25],[66,.5],[74,.5],[74,.5],[73,.5],[71,.5],[69,.5],[69,.75],[67,.25],[66,.5],
+    [66,.5],[66,.5],[66,.5],[66,.5],[66,.25],[67,.25],[69,1.5],[67,.25],[66,.25],[64,.5],[64,.5],[64,.5],[64,.25],[66,.25],[67,1.5],[66,.25],[64,.25],
+    [62,.5],[74,1],[71,.5],[69,.75],[67,.25],[66,.5],[67,.5],[66,1],[64,1],[62,3]] });
+function nextSongIndex() {   // 지난번과 다른 곡
+  let last = -1; try { last = +localStorage.getItem('lastSong'); } catch (e) {}
+  let i = Math.floor(Math.random() * SONGS.length); if (SONGS.length > 1 && i === last) i = (i + 1 + Math.floor(Math.random() * (SONGS.length - 1))) % SONGS.length;
+  try { localStorage.setItem('lastSong', i); } catch (e) {}
+  return i;
+}
 const MusicBox = {
   on: false, master: null, timer: null, song: 0, idx: 0, next: 0,
   start(ctx) {
@@ -579,7 +615,7 @@ const MusicBox = {
     this.bus.connect(d1); d1.connect(f1); f1.connect(d1); f1.connect(this.master);
     this.bus.connect(d2); d2.connect(f2); f2.connect(d2); f2.connect(this.master);
     this.master.connect(ctx.destination);
-    this.song = Math.floor(Math.random() * SONGS.length); this.idx = 0; this.next = ctx.currentTime + .3;
+    this.song = nextSongIndex(); this.idx = 0; this.next = ctx.currentTime + .3;
     this.timer = setInterval(() => this.pump(), 120); this.setVol(S.sound ? .32 : 0, 1.5);
   },
   note(m, t, len) {
@@ -589,6 +625,9 @@ const MusicBox = {
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + .006); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(dec, len * .9));
       o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + Math.max(dec, len) + .1);
     });
+  },
+  switchSong() {   // 마무리 선물 장면: 다른 캐럴로 바꿔 처음부터
+    if (!this.on) return false; this.song = nextSongIndex(); this.idx = 0; this.next = this.ctx.currentTime + .4; return true;
   },
   pump() {
     const c = this.ctx; if (!c) return;
@@ -779,7 +818,7 @@ const FX = {
   draw() {
     const g = this.g; g.clearRect(0, 0, innerWidth, innerHeight);
     const md = this.mode, H = innerHeight, W = innerWidth;
-    const count = Math.floor(this.flakes.length * this.snow * (md === 'snow' ? 1 : md === 'firefly' ? .28 : md === 'mote' ? .3 : .38));
+    const count = Math.min(this.flakes.length, Math.floor(this.flakes.length * this.snow * (md === 'snow' ? 1 : md === 'firefly' ? .28 : md === 'mote' ? .3 : .38)));
     g.fillStyle = '#fff';
     for (let i = 0; i < count; i++) {
       const f = this.flakes[i];
@@ -828,7 +867,7 @@ const FX = {
    ============================================================= */
 const Elf = {
   pos: { fx: -0.3, fy: 0.5 }, pose: null, flip: 1, trailOn: false,
-  size() { return 30 * VH(); },
+  size() { return Math.min(30 * VH(), 40 * VW()); },   // 세로 화면에서는 조금 작게
   px(fx, fy) { return { x: fx * innerWidth, y: fy * innerHeight }; },
   setPose(p) {
     if (p === this.pose) return; this.pose = p;
@@ -889,7 +928,7 @@ const Portrait = {
   },
   async show(expr) {
     const box = $('portrait'), r = this.resolve(expr);
-    if (!r) { box.classList.remove('on'); return; }
+    if (!r || document.querySelector('#stage .mapSide, #stage .albumGrid, #stage .zoomWrap, #stage .findBox')) { box.classList.remove('on'); return; }   // 지도·사진첩·크게 보기·찾기 놀이: 오른쪽 아래 버튼과 사진을 가리지 않게
     box.classList.toggle('cut', r.cut); box.classList.toggle('sad', r.sub);
     const wasOn = box.classList.contains('on'); box.classList.add('on');
     const id = r.key + (r.sub ? 's' : '');
@@ -1104,7 +1143,7 @@ async function prologue() {
   await say('p03', { pose: 'point' });
   await say('p04', { pose: 'think', noWait: true, keep: true });
   hideBubble(); Portrait.show('놀람');
-  const stopOrbit = Elf.orbit(innerWidth * .5, innerHeight * .34, 40 * VH(), 13 * VH(), 6);
+  const stopOrbit = Elf.orbit(innerWidth * .5, innerHeight * .34, Math.min(innerWidth * .46, 58 * VH()), 18 * VH(), 6);   // 카드 둘레를 돌고, 겹칠 때는 카드 뒤로
   await countUp();
   stopOrbit();
   await Elf.fly(0.06, 0.52, { dur: 1.6, end: 'surprise' });   // 날짜 카드를 가리지 않게 왼쪽 아래로
@@ -1119,7 +1158,7 @@ async function countUp() {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const total = Math.max(0, Math.round((today - start) / 86400000));
   const card = el('div', 'statCard', stage());
-  Object.assign(card.style, { top: '30%', width: 'auto', padding: '3vh 7vh' });
+  Object.assign(card.style, { top: '30%', width: 'auto', padding: '3vh 7vh', zIndex: 7 });   // 반짝이(6)가 카드 뒤로 지나가게
   card.innerHTML = `<div style="font-size:7.4vh;color:#3c6fb6" id="cDate"></div><div style="font-size:4vh;margin-top:.6vh" id="cDays"></div>`;
   gsap.fromTo(card, { opacity: 0, y: -20 }, { opacity: 1, y: 0, duration: .5 });
   const dur = 7000 / SPEED, t0 = performance.now();
@@ -1226,7 +1265,7 @@ async function fillFrame(box, k) {
   if (isVideo(k)) el('div', 'playBadge', box).textContent = '▶';
 }
 async function albumScene({ bg, shade = 'soft', title, photos, caption, backLabel = '🏠 추억 상자', intro = null, sceneKey, lines = RANDOM_LINES }) {
-  clearStage(); if (bg !== undefined) setBg(bg, shade); FX.snow = bg === 'night' ? .3 : 0;
+  clearStage(); Portrait.hide(); if (bg !== undefined) setBg(bg, shade); FX.snow = bg === 'night' ? .3 : 0;
   await Elf.fly(0.0, 0.58, { end: 'point' });
   const back = backButton(backLabel);
   const tt = el('div', 'albumTitle', stage()); tt.textContent = title;
@@ -1322,7 +1361,6 @@ async function chapterScene(ch, i) {
 
 /* =============================================================
    하윤이 찾기 놀이 — 여럿이 찍은 사진에서 하윤이를 콕!
-   (정답 위치는 앱이 모르므로 어디를 눌러도 반짝이가 반응)
    ============================================================= */
 /* ---- 찾기 놀이: 사진 속 여러 얼굴 중 하윤이 얼굴 찾기 (태블릿 안에서만 계산, 사진은 밖으로 나가지 않음) ----
    기준 얼굴 = 「표정」 사진. 가장 닮은 얼굴이 충분히 닮았고(거리 ≤ 0.40) 두 번째로 닮은 얼굴과 차이가 클 때(≥ 0.08)만
@@ -1658,13 +1696,14 @@ function layoutPins(items, home) {
   const R = 7.6 * VH(), stem = 7 * VH();
   const ov = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ov.setAttribute('class', 'mapOverlay'); stage().appendChild(ov);
   items.forEach(it => { it.x = it.s[0]; it.y = it.s[1] - stem - R; });
-  const fixed = { x: home[0], y: home[1] - 4 * VH(), r: 6 * VH() };
+  const fx0 = { x: home[0], y: home[1] - 4 * VH(), r: 6 * VH() };
+  const es = Elf.size(), elfZone = { x: innerWidth * .03 + es * .5, y: innerHeight * .16 + es * .5, r: es * .5 };   // 지도 위 반짝이 자리(팻말이 가려지지 않게)
   for (let k = 0; k < 160; k++) {
     for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
       const a = items[i], b = items[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, need = R * 2.9;
       if (d < need) { const m = (need - d) / 2, ux = dx / d, uy = dy / d; a.x -= ux * m; a.y -= uy * m; b.x += ux * m; b.y += uy * m; }
     }
-    for (const it of items) { const dx = it.x - fixed.x, dy = it.y - fixed.y, d = Math.hypot(dx, dy) || 1, need = R + fixed.r; if (d < need) { it.x += dx / d * (need - d); it.y += dy / d * (need - d); } }
+    for (const it of items) for (const fixed of [fx0, elfZone]) { const dx = it.x - fixed.x, dy = it.y - fixed.y, d = Math.hypot(dx, dy) || 1, need = R + fixed.r; if (d < need) { it.x += dx / d * (need - d); it.y += dy / d * (need - d); } }
     items.forEach(it => { it.x = Math.min(innerWidth - R * 1.2, Math.max(R * 1.2, it.x)); it.y = Math.min(innerHeight - R * 1.6, Math.max(R + 11 * VH(), it.y)); });
   }
   let svg = '';
@@ -1773,9 +1812,135 @@ async function globeScene(abroad) {
 /* =============================================================
    장면 4 — 에필로그
    ============================================================= */
+/* ---- 반짝이의 선물 (마무리) — 매번 조금씩 다르게: 상자 색·여는 효과·캐럴·사진·모양·마지막 인사 ---- */
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+function lastPick(key, list) {   // 지난번과 다른 것 고르기
+  let last = ''; try { last = localStorage.getItem(key) || ''; } catch (e) {}
+  const cand = list.length > 1 ? list.filter(x => x !== last) : list, v = pick(cand);
+  try { localStorage.setItem(key, v); } catch (e) {}
+  return v;
+}
+function giftPhotos(n = 14) {   // 장마다 1~2장, 여행마다 1장 — 매번 무작위
+  const out = [];
+  for (const c of S.lib.chapters) { const ph = shuffle(c.photos.filter(k => !isVideo(k))); out.push(...ph.slice(0, 2).map(k => ({ k, cap: c.title || '' }))); }
+  for (const p of S.lib.places) for (const a of p.albums) { const k = pick(a.photos.filter(k => !isVideo(k)) || []); if (k) out.push({ k, cap: p.name }); }
+  const pool = shuffle(out).slice(0, n);
+  // 시간 순서 느낌: 장 → 여행 순서를 대략 유지
+  const order = new Map(out.map((x, i) => [x.k, i])); return pool.sort((a, b) => order.get(a.k) - order.get(b.k));
+}
+async function giftBox() {
+  const color = pick([['#e0574a', '#ffd54a'], ['#3f7fd1', '#f6f0e0'], ['#4a9d63', '#e0574a'], ['#9b5fc0', '#ffd54a']]);
+  const box = el('div', 'giftBox tappable', stage());
+  box.innerHTML = `<div class="giftLid" style="background:${color[0]}"><i style="background:${color[1]}"></i></div><div class="giftBody" style="background:${color[0]}"><i style="background:${color[1]}"></i></div><div class="giftBow" style="color:${color[1]}">🎀</div>`;
+  gsap.fromTo(box, { y: -innerHeight, rotation: -8 }, { y: 0, rotation: 0, duration: 1.1 / SPEED, ease: 'bounce.out' });
+  await pause(900);
+  const wob = gsap.to(box, { rotation: 4, yoyo: true, repeat: -1, duration: .18, ease: 'sine.inOut', repeatDelay: 1.2 });
+  aside(pick(['x01a', 'x01b']), { pose: 'cheer' });
+  await new Promise(res => { const t = setTimeout(res, (S.auto ? 9000 : 25000) / SPEED); box.onclick = () => { clearTimeout(t); res(); }; });
+  box.onclick = null; wob.kill(); asideToken++; hideBubble();
+  // 여는 효과 3가지 중 하나
+  const r = box.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * .3, fx = lastPick('giftFx', ['stars', 'rainbow', 'snow']);
+  gsap.to(box, { scale: 1.12, duration: .15, yoyo: true, repeat: 3 });
+  await pause(650);
+  gsap.to(box.querySelector('.giftLid'), { y: -innerHeight * .5, rotation: rand(-50, 50), opacity: 0, duration: .9, ease: 'power2.out' });
+  gsap.to(box.querySelector('.giftBow'), { y: -innerHeight * .6, rotation: 180, opacity: 0, duration: 1, ease: 'power2.out' });
+  Sound.sfx('pop'); setTimeout(() => Sound.sfx('sparkle'), 150);
+  const beam = el('div', 'giftBeam', stage()); Object.assign(beam.style, { left: cx + 'px', top: cy + 'px' });
+  gsap.fromTo(beam, { scaleY: 0, opacity: 0 }, { scaleY: 1, opacity: 1, duration: .6 });
+  for (let i = 0; i < 7; i++) setTimeout(() => {
+    if (fx === 'stars') FX.burst(cx + rand(-80, 80), cy + rand(-120, 20), 40, 48);
+    else if (fx === 'rainbow') FX.burst(cx + rand(-80, 80), cy + rand(-120, 20), 40, i * 50);
+    else { FX.snow = 1; FX.burst(cx + rand(-80, 80), cy + rand(-120, 20), 30, 200); }
+  }, i * 160);
+  await pause(1500);
+  gsap.to([box, beam], { opacity: 0, duration: .5, onComplete: () => { box.remove(); beam.remove(); } });
+  if (!MusicBox.switchSong()) Sound.startBgm();
+  return fx;
+}
+async function giftMovie(photos) {
+  const style = lastPick('giftMovie', ['polaroid', 'film']);
+  aside(pick(['x02a', 'x02b']), { pose: 'surprise' });
+  const W = innerWidth, H = innerHeight;
+  for (let i = 0; i < photos.length; i++) {
+    const url = await thumbUrl(photos[i].k); if (!url) continue;
+    const card = el('div', 'movieCard ' + style, stage()); const im = el('img', '', card); im.src = url;
+    const cap = el('div', 'movieCap', card); cap.textContent = photos[i].cap;
+    const ar = await aspectOf(photos[i].k, url); let h = H * .62, w = h * ar; if (w > W * .6) { w = W * .6; h = w / ar; }
+    Object.assign(card.style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + 'px', top: (H * .44 - h / 2) + 'px' });
+    const dir = pick([[1.0, 1.12, -2, 2], [1.12, 1.0, 2, -2], [1.05, 1.15, 0, -3]]);
+    gsap.fromTo(im, { scale: dir[0], xPercent: dir[2] }, { scale: dir[1], xPercent: dir[3], duration: 2.8 / SPEED, ease: 'none' });
+    if (style === 'polaroid') gsap.fromTo(card, { y: -H * .6, rotation: rand(-14, 14), opacity: 0 }, { y: 0, rotation: rand(-4, 4), opacity: 1, duration: .7 / SPEED, ease: 'back.out(1.3)' });
+    else gsap.fromTo(card, { x: W * .7, opacity: 0 }, { x: 0, opacity: 1, duration: .7 / SPEED, ease: 'power2.out' });
+    if (i % 4 === 3) FX.burst(W * rand(.15, .85), H * rand(.1, .3), 22);
+    await pause(2300);
+    if (style === 'polaroid') gsap.to(card, { x: rand(-1, 1) > 0 ? W * .6 : -W * .6, rotation: rand(-30, 30), opacity: 0, duration: .6, onComplete: () => card.remove() });
+    else gsap.to(card, { x: -W * .7, opacity: 0, duration: .6, onComplete: () => card.remove() });
+  }
+  await pause(500);
+}
+async function giftLetter() {
+  const L2 = S.lib.letters || []; if (!L2.length) return;
+  const lt = (() => { let last = ''; try { last = localStorage.getItem('lastLetter') || ''; } catch (e) {} const c = L2.length > 1 ? L2.filter(x => x.k !== last) : L2; const v = pick(c); try { localStorage.setItem('lastLetter', v.k); } catch (e) {} return v; })();
+  await say('x04', { pose: 'surprise' });
+  const url = await blobUrl(lt.k); if (!url) return;
+  const card = el('div', 'letterCard', stage());
+  Sound.duck(true); MusicBox.setVol(0, .6);
+  let media;
+  if (lt.video) { media = el('video', 'letterVid', card); media.src = url; media.playsInline = true; media.controls = false; }
+  else { el('div', 'letterHeart', card).textContent = '💌'; el('div', 'letterTxt', card).textContent = '엄마 아빠의 편지'; media = new Audio(url); }
+  gsap.fromTo(card, { scale: .6, opacity: 0 }, { scale: 1, opacity: 1, duration: .7, ease: 'back.out(1.6)' });
+  Elf.setPose('think');
+  await new Promise(res => {
+    const t = setTimeout(res, 180000); media.onended = () => { clearTimeout(t); res(); }; media.onerror = () => { clearTimeout(t); res(); };
+    media.volume = S.sound ? 1 : 0; media.play().catch(() => { clearTimeout(t); res(); });
+    card.onclick = () => { clearTimeout(t); res(); };   // 누르면 넘어감
+  });
+  try { media.pause(); } catch (e) {}
+  gsap.to(card, { opacity: 0, scale: .8, duration: .5, onComplete: () => card.remove() });
+  Sound.duck(false); MusicBox.setVol(S.sound ? .32 : 0, 1);
+  await pause(400);
+}
+function shapePoints(kind, n, cx, cy, R) {
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    if (kind === 'heart') { const a = t * Math.PI * 2; pts.push([cx + R * 16 * Math.pow(Math.sin(a), 3) / 17, cy - R * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 17]); }
+    else if (kind === 'star') { const k = Math.floor(t * 10), f = t * 10 - k, a1 = -Math.PI / 2 + k * Math.PI / 5, a2 = a1 + Math.PI / 5, r1 = k % 2 ? R * .45 : R, r2 = k % 2 ? R : R * .45;
+      pts.push([cx + (Math.cos(a1) * r1 * (1 - f) + Math.cos(a2) * r2 * f), cy + (Math.sin(a1) * r1 * (1 - f) + Math.sin(a2) * r2 * f)]); }
+    else { // tree: 세 층 삼각형 + 줄기
+      const rows = [[1, 3], [2, 4], [3, 5], [4, 6]]; const per = []; let total = 0; rows.forEach(([r, c]) => { per.push(c); total += c; });
+      let idx = Math.floor(t * total), row = 0; while (idx >= per[row]) { idx -= per[row]; row++; }
+      const y = cy - R * .85 + row * R * .48, half = (row + 1) * R * .22, x = per[row] === 1 ? cx : cx - half + idx * (2 * half / (per[row] - 1));
+      pts.push([x, y]);
+    }
+  }
+  return pts;
+}
+async function giftCollage(photos) {
+  const kind = lastPick('giftShape', ['tree', 'heart', 'star']);
+  const W = innerWidth, H = innerHeight, R = Math.min(W, H) * .3, cx = W * .56, cy = H * .42;   // 아래 말풍선과 겹치지 않게 조금 위로
+  const list = photos.length ? photos : [];
+  const n = kind === 'tree' ? 18 : 20, pts = shapePoints(kind, n, cx, cy, R), sz = Math.min(W, H) * (kind === 'tree' ? .11 : .1);
+  const nodes = [];
+  for (let i = 0; i < n; i++) {
+    const ph = list[i % Math.max(1, list.length)]; const d = el('div', 'colPic', stage()); Object.assign(d.style, { width: sz + 'px', height: sz + 'px', left: (pts[i][0] - sz / 2) + 'px', top: (pts[i][1] - sz / 2) + 'px' });
+    if (ph) thumbUrl(ph.k).then(u => { if (u) { const im = el('img', '', d); im.src = u; } });
+    gsap.fromTo(d, { x: rand(-W, W) * .6, y: rand(-H, H) * .6, scale: 0, rotation: rand(-90, 90) }, { x: 0, y: 0, scale: 1, rotation: rand(-8, 8), duration: 1.1 / SPEED, delay: i * .07 / SPEED, ease: 'back.out(1.4)' });
+    nodes.push(d);
+  }
+  if (kind === 'tree') { const st = el('div', 'colStar', stage()); st.textContent = '⭐'; Object.assign(st.style, { left: cx + 'px', top: (cy - R * 1.12) + 'px' }); gsap.fromTo(st, { scale: 0 }, { scale: 1, duration: .8, delay: (n * .07 + .6) / SPEED, ease: 'back.out(3)' }); nodes.push(st); }
+  await pause(n * 70 + 1400);
+  for (let i = 0; i < 8; i++) setTimeout(() => FX.burst(rand(.1, .9) * W, rand(.08, .45) * H, 40, rand(0, 360)), i * 220);
+  Sound.sfx('sparkle'); Portrait.show(pick(['신남', '기쁨']));
+  await say('x03', { pose: 'cheer' });
+  await pause(1200);
+  gsap.to(nodes, { opacity: 0, scale: .6, duration: .6, stagger: .02, onComplete: () => nodes.forEach(x => x.remove()) });
+  await pause(700);
+}
 async function epilogue() {
   clearStage(); setBg('xmas', 'soft'); FX.snow = 0.5;
-  await Elf.fly(0.06, 0.40, { end: 'surprise' });
+  await Elf.fly(0.04, 0.48, { end: 'surprise' });
   await say('e01', { pose: 'cheer' });
   const trips = S.lib.places.reduce((n, p) => n + p.albums.length, 0);
   const card = el('div', 'statCard', stage());
@@ -1788,18 +1953,26 @@ async function epilogue() {
   gsap.fromTo(card, { opacity: 0, scale: .8, rotationX: -40, transformPerspective: 900 }, { opacity: 1, scale: 1, rotationX: 0, duration: .9, ease: 'back.out(1.6)' });
   const days = S.daysTotal || 0;
   const tick = (id, v) => { const o = { v: 0 }; gsap.to(o, { v, duration: 1.6 / SPEED, ease: 'power2.out', onUpdate: () => { const e = $(id); if (e) e.textContent = Math.round(o.v).toLocaleString(); } }); };
-  const nWalk = WALK_NAMES.filter(n => S.lib.expressions[n]).length;
   tick('s1', days); tick('s2', trips); tick('s3', S.lib.photos - Object.keys(S.lib.expressions).length); if (S.giftsFound) tick('s4', S.giftsFound);
   Sound.sfx('sparkle'); Portrait.show('신남');
-  await beat(4600);
+  await beat(4200);
   gsap.to(card, { opacity: 0, scale: .8, duration: .5, onComplete: () => card.remove() });
+  Portrait.hide();
+  // 선물: 상자 → 올해의 사진 영화 → (엄마 아빠 편지) → 추억으로 만든 모양
+  const photos = giftPhotos(14);
+  await giftBox();
+  if (photos.length) await giftMovie(photos);
+  await giftLetter();
+  if (photos.length) await giftCollage(shuffle(photos));
+  FX.snow = .6;
   await say('e02', { pose: 'sad' });
   await say('e03', { pose: 'sad' });
   await say('e04', { pose: 'wave' });
   await say('e05', { pose: 'bow' });
   FX.snow = 1;
   for (let i = 0; i < 6; i++) setTimeout(() => FX.burst(rand(.1, .9) * innerWidth, rand(.1, .5) * innerHeight, 30, rand(0, 360)), i * 300);
-  Elf.setPose('bye'); await pause(900);
+  await say(lastPick('lastLove', ['y11', 'y12', 'y13', 'y14', 'y15']), { pose: 'cheer' });   // 마지막 인사: 매번 다르게
+  Elf.setPose('bye'); await pause(700);
   await say('e06', { pose: 'cheer', button: '↺ 처음으로' });
 }
 /* =============================================================
@@ -1897,7 +2070,7 @@ async function saveSetup() {
       const lib = await importZip(file, (i, n, f, fn) => { $('progBar').style.width = (i / n * 100) + '%'; $('progText').textContent = `${fn > 1 ? `압축 파일 ${f}/${fn} · ` : ''}사진 정리 중… ${i} / ${n}`; }, { merge: add });
       S.lib = lib; $('ver').textContent = VERSION + (lib.voiceCredit ? ' · 목소리: ' + lib.voiceCredit : '');
       const la = lib.lastAdd || { photos: 0, dup: 0, albums: [] };
-      const got = [la.photos ? `사진 ${la.photos}장` : '', la.voices ? `목소리 ${la.voices}개` : '', la.exprs ? `표정 ${la.exprs}장` : '', la.bgs ? `배경 ${la.bgs}장` : '', la.sounds ? `소리 ${la.sounds}개` : ''].filter(Boolean);
+      const got = [la.photos ? `사진 ${la.photos}장` : '', la.voices ? `목소리 ${la.voices}개` : '', la.exprs ? `표정 ${la.exprs}장` : '', la.bgs ? `배경 ${la.bgs}장` : '', la.sounds ? `소리 ${la.sounds}개` : '', la.letters ? `편지 ${la.letters}개` : ''].filter(Boolean);
       const lines = [add ? (got.length ? `✔ 넣었습니다: ${got.join(', ')} (전체 사진 ${lib.photos}장)` : `<span class="warn">넣은 것이 없습니다. 압축 파일 안의 폴더 이름(목소리·표정·배경 등)을 확인해 주세요.</span>`) : `✔ 사진 ${lib.photos}장을 불러왔습니다.`,
         ...(add && la.albums.length ? [`· 새로 생긴/늘어난 곳: ${la.albums.join(', ')}`] : []),
         ...(add && la.dup ? [`· 이미 있던 사진 ${la.dup}장은 건너뛰었습니다.`] : []),
@@ -1905,7 +2078,7 @@ async function saveSetup() {
         `· 장 순서: ${lib.chapters.map((c, i) => `${i + 1}) ${c.title || c.order}`).join(' → ') || '없음'}`,
         `· 여행지: ${lib.places.map(p => p.name + '(' + p.albums.length + ')').join(', ') || '없음'}`,
         `· 표정: ${Object.keys(lib.expressions).map(n => n + (lib.cutouts && lib.cutouts[n] ? '(오린 사진)' : '')).join(', ') || '없음'}`,
-        `· 목소리 ${Object.keys(lib.voices).length}개, 소리 ${Object.keys(lib.sounds).length}개`,
+        `· 목소리 ${Object.keys(lib.voices).length}개, 소리 ${Object.keys(lib.sounds).length}개` + ((lib.letters || []).length ? `, 엄마 아빠 편지 ${lib.letters.length}개` : ''),
         `· 직접 넣은 계절 배경: ${BG_SLOTS.map(sl => { const l = (lib.bgs || {})[sl] || []; return l.length ? `${sl} ${l.length}장(낮 ${l.filter(b => b.t === '낮').length}·밤 ${l.filter(b => b.t === '밤').length})` : ''; }).filter(Boolean).join(', ') || '없음(앱 기본 계절 그림 사용)'}`];
       const nearOnes = lib.places.filter(isNear).map(p => p.name);
       if (nearOnes.length) lines.push(`· ${NEAR_TITLE}(집 근처·위치 모르는 곳)로 묶음: ${nearOnes.join(', ')}`);
@@ -2186,6 +2359,8 @@ function bindUi() {
   $('startBtn').onclick = async () => {
     Sound.unlock(); Sound.startBgm();
     try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch (e) {}
+    try { await screen.orientation.lock('landscape'); } catch (e) {}   // 가로 화면 고정(지원하는 기기만)
+    document.body.classList.add('playing');
     $('startLayer').classList.add('hidden'); run('start');
   };
   $('saveBtn').onclick = saveSetup;
