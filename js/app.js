@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v1.8.0';
+const VERSION = 'v1.8.1';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -2071,9 +2071,9 @@ async function saveSetup() {
       S.lib = lib; $('ver').textContent = VERSION + (lib.voiceCredit ? ' · 목소리: ' + lib.voiceCredit : '');
       const la = lib.lastAdd || { photos: 0, dup: 0, albums: [] };
       const got = [la.photos ? `사진 ${la.photos}장` : '', la.voices ? `목소리 ${la.voices}개` : '', la.exprs ? `표정 ${la.exprs}장` : '', la.bgs ? `배경 ${la.bgs}장` : '', la.sounds ? `소리 ${la.sounds}개` : '', la.letters ? `편지 ${la.letters}개` : ''].filter(Boolean);
-      const lines = [add ? (got.length ? `✔ 넣었습니다: ${got.join(', ')} (전체 사진 ${lib.photos}장)` : `<span class="warn">넣은 것이 없습니다. 압축 파일 안의 폴더 이름(목소리·표정·배경 등)을 확인해 주세요.</span>`) : `✔ 사진 ${lib.photos}장을 불러왔습니다.`,
+      const lines = [add ? (got.length ? `✔ 넣었습니다: ${got.join(', ')} (전체 사진 ${lib.photos}장)` : (la.dup ? `✔ 새로 넣을 것이 없습니다. 압축 파일의 내용은 이미 모두 들어 있습니다. (전체 사진 ${lib.photos}장)` : `<span class="warn">넣은 것이 없습니다. 압축 파일 안의 폴더 이름(목소리·표정·배경 등)을 확인해 주세요.</span>`)) : `✔ 사진 ${lib.photos}장을 불러왔습니다.`,
         ...(add && la.albums.length ? [`· 새로 생긴/늘어난 곳: ${la.albums.join(', ')}`] : []),
-        ...(add && la.dup ? [`· 이미 있던 사진 ${la.dup}장은 건너뛰었습니다.`] : []),
+        ...(add && la.dup ? [`· 이미 있던 사진·목소리 ${la.dup}개는 건너뛰었습니다.`] : []),
         ...(la.renamed && la.renamed.length ? [`· 폴더 이름이 바뀐 예전 사진첩을 지웠습니다(사진이 두 군데 생기지 않게): ${la.renamed.join(', ')}`] : []),
         `· 장 순서: ${lib.chapters.map((c, i) => `${i + 1}) ${c.title || c.order}`).join(' → ') || '없음'}`,
         `· 여행지: ${lib.places.map(p => p.name + '(' + p.albums.length + ')').join(', ') || '없음'}`,
