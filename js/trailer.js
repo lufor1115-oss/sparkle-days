@@ -113,12 +113,50 @@
   /* 사진 한 장을 흐린 배경 + 가운데 사진으로 미리 합쳐 둠(세로 사진도 잘리지 않게) */
   async function compose(k) {
     const b = await DB.get('blobs', k); if (!b) return null;
-    let bm; try { bm = await createImageBitmap(b); } catch (e) { return null; }
+    let bm;
+    try { bm = await createImageBitmap(b); } catch (e) { return null; }
+    if (Math.max(bm.width, bm.height) > 1600) {   // 큰 원본(수천 화소)은 먼저 줄여서 다룸 — 태블릿에서 그리기가 멈추지 않게
+      const s0 = 1600 / Math.max(bm.width, bm.height), w0 = Math.round(bm.width * s0), h0 = Math.round(bm.height * s0);
+      let small = null; try { small = await createImageBitmap(b, { resizeWidth: w0, resizeHeight: h0, resizeQuality: 'medium' }); } catch (e) {}
+      if (small) { bm.close && bm.close(); bm = small; }
+    }
     const c = document.createElement('canvas'); c.width = TW; c.height = TH; const x = c.getContext('2d');
-    x.filter = 'blur(24px) brightness(0.8)'; cover(x, bm, 1.1); x.filter = 'none';
+    // 흐린 배경: 아주 작게 줄였다가 키워서 흐리게(필터보다 훨씬 가벼움)
+    const t = document.createElement('canvas'); t.width = 48; t.height = 27; const tx = t.getContext('2d');
+    const sc0 = Math.max(48 / bm.width, 27 / bm.height); tx.drawImage(bm, (48 - bm.width * sc0) / 2, (27 - bm.height * sc0) / 2, bm.width * sc0, bm.height * sc0);
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(t, -TW * .05, -TH * .05, TW * 1.1, TH * 1.1);
+    x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(0, 0, TW, TH);
     const s = Math.min(TW / bm.width, TH / bm.height), w = bm.width * s, h = bm.height * s;
     x.drawImage(bm, (TW - w) / 2, (TH - h) / 2, w, h); bm.close && bm.close();
     return c;
+  }
+
+  /* mp4 파일 맨 앞 정보에 전체 길이를 적어 넣음(크롬 녹화 파일은 0으로 남아 일부 플레이어가 못 엶) */
+  function fixMp4Duration(buf, seconds) {
+    const d = new DataView(buf), u8 = new Uint8Array(buf);
+    const type = o => String.fromCharCode(u8[o + 4], u8[o + 5], u8[o + 6], u8[o + 7]);
+    const kids = (s, e) => { const out = []; for (let o = s; o + 8 <= e;) { let z = d.getUint32(o); if (z === 1) z = Number(d.getBigUint64(o + 8)); if (z === 0) z = e - o; if (z < 8) break; out.push([o, z, type(o)]); o += z; } return out; };
+    const top = kids(0, buf.byteLength), moov = top.find(b => b[2] === 'moov'); if (!moov) return buf;
+    let mvTs = 1000;
+    const inMoov = kids(moov[0] + 8, moov[0] + moov[1]);
+    for (const [o, , t] of inMoov) if (t === 'mvhd') { const v = u8[o + 8]; mvTs = d.getUint32(o + (v ? 28 : 20)); if (v) d.setBigUint64(o + 32, BigInt(Math.round(seconds * mvTs))); else d.setUint32(o + 24, Math.round(seconds * mvTs)); }
+    for (const [o, z, t] of inMoov) if (t === 'trak') {
+      for (const [o2, z2, t2] of kids(o + 8, o + z)) {
+        if (t2 === 'tkhd') { const v = u8[o2 + 8]; if (v) d.setBigUint64(o2 + 36, BigInt(Math.round(seconds * mvTs))); else d.setUint32(o2 + 28, Math.round(seconds * mvTs)); }
+        if (t2 === 'mdia') for (const [o3, , t3] of kids(o2 + 8, o2 + z2)) if (t3 === 'mdhd') { const v = u8[o3 + 8], ts = d.getUint32(o3 + (v ? 28 : 20)); if (v) d.setBigUint64(o3 + 32, BigInt(Math.round(seconds * ts))); else d.setUint32(o3 + 24, Math.round(seconds * ts)); }
+      }
+    }
+    // mvex 안에 mehd(조각 파일 전체 길이)가 없으면 넣음 — moov와 mvex 크기를 늘림(뒤의 조각들은 자기 위치 기준이라 영향 없음)
+    const mvex = inMoov.find(b => b[2] === 'mvex');
+    if (mvex && !kids(mvex[0] + 8, mvex[0] + mvex[1]).some(b => b[2] === 'mehd')) {
+      const mehd = new Uint8Array(16), md = new DataView(mehd.buffer);
+      md.setUint32(0, 16); mehd.set([109, 101, 104, 100], 4); md.setUint32(8, 0); md.setUint32(12, Math.round(seconds * mvTs));
+      d.setUint32(moov[0], d.getUint32(moov[0]) + 16); d.setUint32(mvex[0], d.getUint32(mvex[0]) + 16);
+      const at = mvex[0] + 8, out = new Uint8Array(buf.byteLength + 16);
+      out.set(u8.subarray(0, at), 0); out.set(mehd, at); out.set(u8.subarray(at), at + 16);
+      return out.buffer;
+    }
+    return buf;
   }
 
   /* ---------- 만들기 ---------- */
@@ -129,10 +167,8 @@
     msg('준비하는 중…');
     try { await document.fonts.load('40px Jua'); } catch (e) {}
     const art = {}; for (const n of ['bg/night.jpg', 'bg/xmas.jpg', 'elf/fly.webp', 'elf/wave.webp', 'elf/bye.webp']) art[n] = await loadImage('assets/' + n);
-    // 사진은 미리 3장씩 앞서 준비
-    const ready = new Map(); let qi = 0;
-    const prefetch = () => { while (qi < photos.length && qi < (cur + 4)) { const s = photos[qi++]; ready.set(s, compose(s.k)); } };
-    let cur = 0; prefetch(); for (const s of photos.slice(0, 3)) s.c = await ready.get(s);
+    // 사진을 녹화 전에 모두 준비(녹화 중에는 무거운 일을 하지 않음)
+    for (let i = 0; i < photos.length; i++) { msg(`사진 준비 중… ${i + 1} / ${photos.length}`); photos[i].c = await compose(photos[i].k); }
     // 소리
     const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
     const dest = ac.createMediaStreamDestination(), master = ac.createGain(); master.gain.value = 1; master.connect(dest); master.connect(ac.destination);
@@ -170,16 +206,14 @@
     const days = S.daysTotal !== undefined ? S.daysTotal : (() => { const [y, m, d] = S.settings.birth.split('-').map(Number); return Math.round((new Date().setHours(0, 0, 0, 0) - new Date(y, m - 1, d)) / 86400000); })();
     const vline = id => (VOICE_TEXT[id] ? fillText(VOICE_TEXT[id]) : '');
 
+    let lastWall = performance.now(), stall = 0, hidden = false;
+    const onVis = () => { if (document.hidden) hidden = true; }; document.addEventListener('visibilitychange', onVis);
     await new Promise(done => {
       const frame = () => {
-        const t = ac.currentTime - t0;
+        const t = ac.currentTime - t0, nowW = performance.now(); stall = Math.max(stall, nowW - lastWall); lastWall = nowW;
         if (t >= plan.total) { done(); return; }
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, TW, TH);
         const sc = plan.sc.find(s => t >= s.t0 && t < s.t1) || plan.sc[plan.sc.length - 1], u = (t - sc.t0) / (sc.t1 - sc.t0);
-        if (sc.kind === 'photo') {
-          const i = photos.indexOf(sc); if (i !== cur) { cur = i; prefetch(); }
-          for (let j = i; j < Math.min(photos.length, i + 4); j++) if (!photos[j].c && ready.has(photos[j])) ready.get(photos[j]).then(c => { photos[j].c = c; });
-        }
         drawScene(ctx, sc, t, u, art, days);
         // 다음 사진과 겹치기(디졸브)
         const nx = plan.sc[plan.sc.indexOf(sc) + 1];
@@ -197,20 +231,26 @@
       };
       requestAnimationFrame(frame);
     });
+    document.removeEventListener('visibilitychange', onVis);
     rec.stop(); box.stop();
     await new Promise(r => { rec.onstop = r; });
     try { lock && lock.release(); } catch (e) {}
     try { await ac.close(); } catch (e) {}
     try { MusicBox.setVol(prevVol ? .32 : 0, 1); } catch (e) {}
+    if (hidden || stall > 1500) {   // 만드는 도중 화면이 꺼졌거나 그리기가 멈추면 멈춘 영상을 저장하지 않음
+      msg(`<span class="warn">만드는 도중 화면이 ${(stall / 1000).toFixed(1)}초 멈춰서 저장하지 않았습니다.${hidden ? ' (화면이 꺼졌거나 다른 앱으로 넘어갔습니다)' : ''}<br>화면을 켜 둔 채 이 화면에서 기다리시며 다시 [만들기]를 눌러 주세요.</span>`);
+      window.__trailerLast = { failed: true, stall, hidden }; return;
+    }
     const ext = /mp4/.test(rec.mimeType || mime) ? 'mp4' : 'webm';
-    const blob = new Blob(chunks, { type: (rec.mimeType || mime || 'video/webm').split(';')[0] });
+    let blob = new Blob(chunks, { type: (rec.mimeType || mime || 'video/webm').split(';')[0] });
+    if (ext === 'mp4') { try { blob = new Blob([fixMp4Duration(await blob.arrayBuffer(), plan.total)], { type: 'video/mp4' }); } catch (e) { console.error(e); } }
     const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
     const fname = `반짝이_예고편_${stamp}.${ext}`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 300000);
     msg(`✔ 예고편을 만들었습니다: ${fname} (${(blob.size / 1048576).toFixed(1)}MB, ${Math.round(plan.total)}초)` +
         (ext === 'mp4' ? '<br>다운로드 폴더에 저장됩니다. 카카오톡 등으로 바로 보낼 수 있습니다.' : '<br><span class="warn">이 브라우저는 mp4로 저장하지 못해 webm으로 저장했습니다. 크롬으로 열면 재생됩니다.</span>'));
-    window.__trailerLast = { fname, size: blob.size, mime: blob.type, total: plan.total, photos: photos.length, voices: plan.vo.map(v => v[1]) };
+    window.__trailerLast = { fname, stall, size: blob.size, mime: blob.type, total: plan.total, photos: photos.length, voices: plan.vo.map(v => v[1]) };
   }
 
   const VOICE_TEXT = { p01: '안녕 {이름}아! 반가워~', c1: '이때 {이름}이는 정말 꼬마였지!', c2: '조금 더 자랐네? 키도 쑥쑥!', c3: '그리고 지금의 {이름}이!',
@@ -279,5 +319,5 @@
     catch (e) { console.error(e); m(`<span class="warn">만들지 못했습니다: ${e.message || e}</span>`); }
     finally { busy = false; go.disabled = false; }
   };
-  window.__trailer = { choose, buildPlan, make };
+  window.__trailer = { choose, buildPlan, make, fixMp4Duration };
 })();
