@@ -47,7 +47,8 @@
     if (sel.dom.length || sel.abroad.length) {
       titles.push({ text: '함께 떠난 여행', t0: t, t1: t + 3 }); say(t + 0.4, 'go0');
       const withVoice = sel.dom.findIndex((p, i) => i > 0 && S.lib.voices['place_' + p.name]);
-      sel.dom.forEach((p, i) => { if (i === withVoice) say(t + 0.3, 'place_' + p.name); p.photos.forEach(k => { sc.push({ kind: 'photo', k, cap: p.name, t0: t, t1: t + 2.0 }); t += 2.0; }); });
+      // 목소리가 나오는 곳은 사진을 더 오래 보여 줘서 말과 자막이 다음 곳 사진에 걸치지 않게 함
+      sel.dom.forEach((p, i) => { const d = i === withVoice ? 3.8 : 2.0; if (i === withVoice) say(t + 0.3, 'place_' + p.name); p.photos.forEach(k => { sc.push({ kind: 'photo', k, cap: p.name, t0: t, t1: t + d }); t += d; }); });
       if (sel.abroad.length) {
         titles.push({ text: '바다 건너 ' + sel.abroad[0].name, t0: t, t1: t + 3 }); say(t + 0.3, 't03');
         sel.abroad.forEach(p => p.photos.forEach(k => { sc.push({ kind: 'photo', k, cap: p.name, t0: t, t1: t + 2.2 }); t += 2.2; }));
