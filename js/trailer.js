@@ -266,10 +266,11 @@
   const btn = document.getElementById('pmTrailer'); if (!btn) return;
   btn.onclick = () => {
     if (!S.lib || !S.settings) return;
+    document.getElementById('parentLayer').classList.add('hidden');   // 부모 메뉴를 닫고 예고편 창만 보이게
     document.getElementById('trailerLayer').classList.remove('hidden');
     document.getElementById('trMsg').innerHTML = '누르실 때마다 사진을 새로 골라 조금씩 다른 영상이 만들어집니다. 영상 길이만큼(약 1분 30초) 시간이 걸립니다. 사진은 이 기기 밖으로 나가지 않습니다.';
   };
-  document.getElementById('trClose').onclick = () => { if (!busy) document.getElementById('trailerLayer').classList.add('hidden'); };
+  document.getElementById('trClose').onclick = () => { if (busy) return; document.getElementById('trailerLayer').classList.add('hidden'); document.getElementById('parentLayer').classList.remove('hidden'); };
   document.getElementById('trGo').onclick = async () => {
     if (busy) return; busy = true; const go = document.getElementById('trGo'); go.disabled = true;
     const m = h => { document.getElementById('trMsg').innerHTML = h; };
