@@ -1,5 +1,5 @@
 /* 오프라인 실행용 캐시 — 앱 파일만 저장합니다 (사진은 IndexedDB) */
-const CACHE = 'sparkle-v1.9.3';
+const CACHE = 'sparkle-v2.0.0';
 const FILES = [
   "./",
   "assets/bg/ch1.jpg",
@@ -45,6 +45,7 @@ const FILES = [
   "index.html",
   "js/app.js",
   "js/trailer.js",
+  "vendor/mp4-muxer.js",
   "manifest.webmanifest",
   "vendor/d3-array.min.js",
   "vendor/d3-geo.min.js",

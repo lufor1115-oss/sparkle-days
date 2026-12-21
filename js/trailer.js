@@ -1,5 +1,5 @@
 /* =============================================================
-   예고편 영상 만들기 (v1.9.0)
+   예고편 영상 만들기 (v2.0.0)
    앱에 저장된 사진으로 영화 예고편 같은 영상 파일을 만듭니다.
    누를 때마다 사진을 새로 골라서 조금씩 다른 영상이 됩니다.
    사진은 이 기기 안에서만 쓰이고 밖으로 보내지 않습니다.
@@ -84,6 +84,9 @@
           const sg = SONGS[p.s].notes, beat = 60 / p.bpm;
           while (p.next < now + 1.0 && p.next < p.b - .1) { if (p.i >= sg.length) { p.i = 0; p.next += 2 * beat; continue; } const [m, bt] = sg[p.i++]; if (p.next >= now - .05) note(m, p.next, bt * beat, .9); p.next += bt * beat; }
         } }, 150); },
+      // 오프라인용: 모든 음을 한 번에 배치
+      scheduleAll(t0, plan) { for (const [a, b, si, bpm0] of plan) { const sg = SONGS[si].notes, beat = 60 / (bpm0 || SONGS[si].bpm); let i = 0, nx = t0 + a + .2;
+          while (nx < t0 + b - .1) { if (i >= sg.length) { i = 0; nx += 2 * beat; continue; } const [m, bt] = sg[i++]; note(m, nx, bt * beat, .9); nx += bt * beat; } } },
       stop() { clearInterval(timer); }
     };
   }
@@ -160,6 +163,60 @@
   }
 
   /* ---------- 만들기 ---------- */
+  // v2.0: 화면 녹화가 아니라 한 장면씩 계산해 표준 mp4(H.264/AAC, 30fps 고정, 길이 정보 포함)로 직접 씁니다.
+  //       화면이 꺼지거나 태블릿이 느려도 결과는 같습니다. 이 방식이 안 되는 브라우저에서만 예전 녹화 방식을 씁니다.
+  const VCODECS = ['avc1.4d401f', 'avc1.42001f', 'avc1.640028'];
+  async function encoderSupport() {
+    if (!window.VideoEncoder || !window.AudioEncoder || !window.VideoFrame || !window.AudioData || !window.Mp4Muxer || !window.OfflineAudioContext) return null;
+    let vc = null;
+    for (const c of VCODECS) { try { if ((await VideoEncoder.isConfigSupported({ codec: c, width: TW, height: TH, bitrate: 5000000, framerate: FPS, avc: { format: 'avc' } })).supported) { vc = c; break; } } catch (e) {} }
+    if (!vc) return null;
+    let ac = null;
+    try { if ((await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 })).supported) ac = 'aac'; } catch (e) {}
+    if (!ac && window.__trailerAllowOpus) ac = 'opus';   // 시험용(카카오톡·아이폰 호환을 위해 실제로는 AAC만 씀)
+    return ac ? { vc, ac } : null;
+  }
+
+  function songPlanOf(plan) {
+    // 음악 구간: 오프닝 고요한 밤 → 자라는 모습 Deck the Halls → 여행 징글벨 → 반짝이는 순간 We Wish You → 엔딩 고요한 밤
+    const firstOf = f => (plan.sc.find(f) || {}).t0;
+    const tG = plan.titles[0] ? plan.titles[0].t0 : 13, tT = (plan.titles.find(x => x.text === '함께 떠난 여행') || {}).t0, tS = (plan.titles.find(x => x.text === '반짝반짝 우리의 순간들') || {}).t0, tE = firstOf(s => s.kind === 'ending');
+    const marks = [[0, 1, 76], [tG, 2, 100], [tT, 0, 0], [tS, 3, 0], [tE, 1, 76]].filter(m => m[0] !== undefined).sort((a, b) => a[0] - b[0]);
+    return marks.map((m, i) => [m[0], i + 1 < marks.length ? marks[i + 1][0] : plan.total, m[1], m[2]]);
+  }
+
+  // 소리 배치(음악 음량 조절 + 목소리). 실시간·오프라인 모두 같은 규칙.
+  function placeSound(ac, music, voiceBus, t0, plan, songPlan, bufs) {
+    const g = music.gain; g.setValueAtTime(0, t0); g.linearRampToValueAtTime(.5, t0 + 2.5);
+    songPlan.slice(1).forEach(([a]) => { g.setValueAtTime(.5, t0 + a - .7); g.linearRampToValueAtTime(.18, t0 + a); g.linearRampToValueAtTime(.5, t0 + a + .6); });
+    for (const [at, id] of plan.vo) { const b = bufs[id]; if (!b) continue; const s = ac.createBufferSource(); s.buffer = b; s.connect(voiceBus); s.start(t0 + at);
+      g.setValueAtTime(.5, t0 + at - .3); g.linearRampToValueAtTime(.2, t0 + at); g.setValueAtTime(.2, t0 + at + b.duration); g.linearRampToValueAtTime(.5, t0 + at + b.duration + .4); }
+    g.setValueAtTime(.5, t0 + plan.total - 3.5); g.linearRampToValueAtTime(0, t0 + plan.total - .2);
+  }
+
+  // 한 장면(시각 t)의 그림
+  function drawFrame(ctx, t, plan, art, days, bufs, vline) {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, TW, TH);
+    const sc = plan.sc.find(s => t >= s.t0 && t < s.t1) || plan.sc[plan.sc.length - 1], u = (t - sc.t0) / (sc.t1 - sc.t0);
+    drawScene(ctx, sc, t, u, art, days);
+    const nx = plan.sc[plan.sc.indexOf(sc) + 1];
+    if (sc.kind === 'photo' && nx && nx.kind === 'photo' && t > sc.t1 - XF) { ctx.save(); ctx.globalAlpha = ease((t - (sc.t1 - XF)) / XF); drawScene(ctx, nx, t, 0, art, days); ctx.restore(); }
+    const edge = (sc.kind !== 'photo') ? 0 : (() => { const a = plan.sc.indexOf(sc), pv = plan.sc[a - 1]; let k = 0;
+      if (pv && pv.kind !== 'photo') k = Math.max(k, 1 - ease((t - sc.t0) / .5));
+      if (!nx || nx.kind !== 'photo') k = Math.max(k, ease((t - (sc.t1 - .5)) / .5)); return k; })();
+    if (edge > 0) { ctx.fillStyle = `rgba(0,0,0,${edge})`; ctx.fillRect(0, 0, TW, TH); }
+    for (const ti of plan.titles) if (t >= ti.t0 && t < ti.t1) { const a = Math.min(ease((t - ti.t0) / .4), 1 - ease((t - ti.t1 + .4) / .4)); ctx.save(); ctx.globalAlpha = a; caption(ctx, ti.text, TW / 2, TH * .11, 52, '#fff3d6'); ctx.restore(); }
+    for (const [at, id] of plan.vo) { const b = bufs[id]; if (!b || id === 'e06') continue; const e = at + b.duration + .3;
+      if (t >= at && t < e) { ctx.save(); ctx.globalAlpha = Math.min(ease((t - at) / .25), 1 - ease((t - e + .25) / .25)); caption(ctx, vline(id), TW / 2, TH * .88, 38); ctx.restore(); } }
+  }
+
+  const stampName = ext => { const d = new Date(); return `반짝이_예고편_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.${ext}`; };
+  function save(blob, fname) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 300000);
+  }
+  const yieldUI = () => new Promise(r => setTimeout(r, 0));
+
   async function make(view, msg) {
     const sel = choose(), plan = buildPlan(sel);
     const photos = plan.sc.filter(s => s.kind === 'photo');
@@ -167,65 +224,107 @@
     msg('준비하는 중…');
     try { await document.fonts.load('40px Jua'); } catch (e) {}
     const art = {}; for (const n of ['bg/night.jpg', 'bg/xmas.jpg', 'elf/fly.webp', 'elf/wave.webp', 'elf/bye.webp']) art[n] = await loadImage('assets/' + n);
-    // 사진을 녹화 전에 모두 준비(녹화 중에는 무거운 일을 하지 않음)
     for (let i = 0; i < photos.length; i++) { msg(`사진 준비 중… ${i + 1} / ${photos.length}`); photos[i].c = await compose(photos[i].k); }
-    // 소리
+    const days = S.daysTotal !== undefined ? S.daysTotal : (() => { const [y, m, d] = S.settings.birth.split('-').map(Number); return Math.round((new Date().setHours(0, 0, 0, 0) - new Date(y, m - 1, d)) / 86400000); })();
+    const vline = id => (VOICE_TEXT[id] ? fillText(VOICE_TEXT[id]) : '');
+    const songPlan = songPlanOf(plan);
+    const sup = window.__trailerForceLegacy ? null : await encoderSupport();
+    const prevVol = S.sound; try { MusicBox.setVol(0, .3); Sound.stopVoice(); } catch (e) {}
+    let lock = null; try { lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    try {
+      if (sup) await makeEncoded(view, msg, plan, art, days, vline, songPlan, sup, photos.length);
+      else await makeRecorded(view, msg, plan, art, days, vline, songPlan, photos.length);
+    } finally {
+      try { lock && lock.release(); } catch (e) {}
+      try { MusicBox.setVol(prevVol ? .32 : 0, 1); } catch (e) {}
+    }
+  }
+
+  async function voiceBuffers(ac, plan) {
+    const bufs = {};
+    for (const [, id] of plan.vo) if (!(id in bufs)) { try { const b = await DB.get('blobs', S.lib.voices[id]); bufs[id] = await ac.decodeAudioData(await b.arrayBuffer()); } catch (e) { bufs[id] = null; } }
+    return bufs;
+  }
+
+  /* --- v2.0 방식: 프레임 단위 인코딩 → 표준 mp4 --- */
+  async function makeEncoded(view, msg, plan, art, days, vline, songPlan, sup, nPhotos) {
+    const SR = 48000, total = plan.total, N = Math.ceil(total * FPS);
+    // 1) 소리를 먼저 통째로 만듦(오프라인, 실시간 아님)
+    msg('음악과 목소리 만드는 중…');
+    const oc = new OfflineAudioContext(2, Math.ceil(total * SR), SR);
+    const master = oc.createGain(); master.connect(oc.destination);
+    const music = oc.createGain(); music.gain.value = 0; music.connect(master);
+    const voiceBus = oc.createGain(); voiceBus.connect(master);
+    const bufs = await voiceBuffers(oc, plan);
+    musicBox(oc, music).scheduleAll(0, songPlan);
+    placeSound(oc, music, voiceBus, 0, plan, songPlan, bufs);
+    const audio = await oc.startRendering();
+
+    // 2) 기록기 준비
+    const M = window.Mp4Muxer;
+    const muxer = new M.Muxer({ target: new M.ArrayBufferTarget(), fastStart: 'in-memory', firstTimestampBehavior: 'offset',
+      video: { codec: 'avc', width: TW, height: TH, frameRate: FPS }, audio: { codec: sup.ac, numberOfChannels: 2, sampleRate: SR } });
+    let err = null;
+    const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { err = e; } });
+    venc.configure({ codec: sup.vc, width: TW, height: TH, bitrate: 4000000, framerate: FPS, latencyMode: 'quality', avc: { format: 'avc' } });
+    const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => { err = e; } });
+    aenc.configure({ codec: sup.ac === 'aac' ? 'mp4a.40.2' : 'opus', sampleRate: SR, numberOfChannels: 2, bitrate: 160000 });
+
+    // 3) 소리 넣기
+    const L0 = audio.getChannelData(0), R0 = audio.getChannelData(1), STEP = 4800;
+    for (let off = 0; off < audio.length; off += STEP) {
+      const n = Math.min(STEP, audio.length - off), d = new Float32Array(n * 2); d.set(L0.subarray(off, off + n), 0); d.set(R0.subarray(off, off + n), n);
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off * 1e6 / SR), data: d });
+      aenc.encode(ad); ad.close();
+      if (aenc.encodeQueueSize > 20) await yieldUI();
+    }
+
+    // 4) 그림을 한 장면씩 그려서 넣기
+    const cv = view, ctx = cv.getContext('2d'); cv.width = TW; cv.height = TH;
+    const started = performance.now();
+    for (let i = 0; i < N; i++) {
+      if (err) throw err;
+      drawFrame(ctx, i / FPS, plan, art, days, bufs, vline);
+      const vf = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS), colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false } });
+      venc.encode(vf, { keyFrame: i % (FPS * 2) === 0 }); vf.close();
+      while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
+      if (i % 15 === 0) { msg(`만드는 중… ${Math.floor(i * 100 / N)}% (${Math.floor(i / FPS)}초 / ${Math.round(total)}초)`); await yieldUI(); }
+    }
+    msg('마무리하는 중…');
+    await venc.flush(); await aenc.flush(); if (err) throw err;
+    venc.close(); aenc.close();
+    muxer.finalize();
+    const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' }), fname = stampName('mp4');
+    save(blob, fname);
+    const secs = ((performance.now() - started) / 1000).toFixed(0);
+    msg(`✔ 예고편을 만들었습니다: ${fname} (${(blob.size / 1048576).toFixed(1)}MB, ${Math.round(total)}초)<br>다운로드 폴더에 저장됩니다. 카카오톡 등으로 바로 보낼 수 있습니다.`);
+    window.__trailerLast = { fname, way: 'encoded', vcodec: sup.vc, acodec: sup.ac, frames: N, size: blob.size, mime: blob.type, total, photos: nPhotos, voices: plan.vo.map(v => v[1]), encodeSec: +secs };
+  }
+
+  /* --- 예전 방식(이 브라우저가 v2.0 방식을 못 쓸 때만): 실시간 녹화 --- */
+  async function makeRecorded(view, msg, plan, art, days, vline, songPlan, nPhotos) {
     const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
     const dest = ac.createMediaStreamDestination(), master = ac.createGain(); master.gain.value = 1; master.connect(dest); master.connect(ac.destination);
     const music = ac.createGain(); music.gain.value = 0; music.connect(master);
     const voiceBus = ac.createGain(); voiceBus.gain.value = 1; voiceBus.connect(master);
-    const bufs = {};
-    for (const [, id] of plan.vo) if (!bufs[id]) { try { const b = await DB.get('blobs', S.lib.voices[id]); bufs[id] = await ac.decodeAudioData(await b.arrayBuffer()); } catch (e) { bufs[id] = null; } }
-    // 화면
+    const bufs = await voiceBuffers(ac, plan);
     const cv = view, ctx = cv.getContext('2d'); cv.width = TW; cv.height = TH;
     const stream = cv.captureStream(FPS); dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
-    // 카카오톡·휴대폰에서 잘 열리는 H.264 mp4를 먼저, 안 되면 webm
     const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1.4D401F,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
     const mime = types.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
     const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000, audioBitsPerSecond: 160000 }), chunks = [];
     rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-    let lock = null; try { lock = await navigator.wakeLock.request('screen'); } catch (e) {}
-    const prevVol = S.sound; try { MusicBox.setVol(0, .3); Sound.stopVoice(); } catch (e) {}
-
-    // 음악 구간: 오프닝 고요한 밤 → 자라는 모습 Deck the Halls → 여행 징글벨 → 반짝이는 순간 We Wish You → 엔딩 고요한 밤
-    const firstOf = f => (plan.sc.find(f) || {}).t0;
-    const tG = plan.titles[0] ? plan.titles[0].t0 : 13, tT = (plan.titles.find(x => x.text === '함께 떠난 여행') || {}).t0, tS = (plan.titles.find(x => x.text === '반짝반짝 우리의 순간들') || {}).t0, tE = firstOf(s => s.kind === 'ending');
-    const marks = [[0, 1, 76], [tG, 2, 100], [tT, 0, 0], [tS, 3, 0], [tE, 1, 76]].filter(m => m[0] !== undefined).sort((a, b) => a[0] - b[0]);
-    const songPlan = marks.map((m, i) => [m[0], i + 1 < marks.length ? marks[i + 1][0] : plan.total, m[1], m[2]]);
-    const box = musicBox(ac, music);
-    const t0 = ac.currentTime + 0.4;
-    // 음량: 처음 서서히, 구간 바뀔 때 잠깐 낮춤, 목소리 나올 때 낮춤, 끝에 사라짐
-    const g = music.gain; g.setValueAtTime(0, t0); g.linearRampToValueAtTime(.5, t0 + 2.5);
-    songPlan.slice(1).forEach(([a]) => { g.setValueAtTime(.5, t0 + a - .7); g.linearRampToValueAtTime(.18, t0 + a); g.linearRampToValueAtTime(.5, t0 + a + .6); });
-    for (const [at, id] of plan.vo) { const b = bufs[id]; if (!b) continue; const s = ac.createBufferSource(); s.buffer = b; s.connect(voiceBus); s.start(t0 + at);
-      g.setValueAtTime(.5, t0 + at - .3); g.linearRampToValueAtTime(.2, t0 + at); g.setValueAtTime(.2, t0 + at + b.duration); g.linearRampToValueAtTime(.5, t0 + at + b.duration + .4); }
-    g.setValueAtTime(.5, t0 + plan.total - 3.5); g.linearRampToValueAtTime(0, t0 + plan.total - .2);
+    const box = musicBox(ac, music), t0 = ac.currentTime + 0.4;
+    placeSound(ac, music, voiceBus, t0, plan, songPlan, bufs);
     box.start(t0, songPlan);
     rec.start(1000);
-
-    const days = S.daysTotal !== undefined ? S.daysTotal : (() => { const [y, m, d] = S.settings.birth.split('-').map(Number); return Math.round((new Date().setHours(0, 0, 0, 0) - new Date(y, m - 1, d)) / 86400000); })();
-    const vline = id => (VOICE_TEXT[id] ? fillText(VOICE_TEXT[id]) : '');
-
     let lastWall = performance.now(), stall = 0, hidden = false;
     const onVis = () => { if (document.hidden) hidden = true; }; document.addEventListener('visibilitychange', onVis);
     await new Promise(done => {
       const frame = () => {
         const t = ac.currentTime - t0, nowW = performance.now(); stall = Math.max(stall, nowW - lastWall); lastWall = nowW;
         if (t >= plan.total) { done(); return; }
-        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, TW, TH);
-        const sc = plan.sc.find(s => t >= s.t0 && t < s.t1) || plan.sc[plan.sc.length - 1], u = (t - sc.t0) / (sc.t1 - sc.t0);
-        drawScene(ctx, sc, t, u, art, days);
-        // 다음 사진과 겹치기(디졸브)
-        const nx = plan.sc[plan.sc.indexOf(sc) + 1];
-        if (sc.kind === 'photo' && nx && nx.kind === 'photo' && t > sc.t1 - XF) { ctx.save(); ctx.globalAlpha = ease((t - (sc.t1 - XF)) / XF); drawScene(ctx, nx, t, 0, art, days); ctx.restore(); }
-        // 구간 처음·끝은 검게(영화식 전환)
-        const edge = (sc.kind !== 'photo') ? 0 : (() => { const a = plan.sc.indexOf(sc), pv = plan.sc[a - 1]; let k = 0;
-          if (pv && pv.kind !== 'photo') k = Math.max(k, 1 - ease((t - sc.t0) / .5));
-          if (!nx || nx.kind !== 'photo') k = Math.max(k, ease((t - (sc.t1 - .5)) / .5)); return k; })();
-        if (edge > 0) { ctx.fillStyle = `rgba(0,0,0,${edge})`; ctx.fillRect(0, 0, TW, TH); }
-        for (const ti of plan.titles) if (t >= ti.t0 && t < ti.t1) { const a = Math.min(ease((t - ti.t0) / .4), 1 - ease((t - ti.t1 + .4) / .4)); ctx.save(); ctx.globalAlpha = a; caption(ctx, ti.text, TW / 2, TH * .11, 52, '#fff3d6'); ctx.restore(); }
-        for (const [at, id] of plan.vo) { const b = bufs[id]; if (!b || id === 'e06') continue; const e = at + b.duration + .3;
-          if (t >= at && t < e) { ctx.save(); ctx.globalAlpha = Math.min(ease((t - at) / .25), 1 - ease((t - e + .25) / .25)); caption(ctx, vline(id), TW / 2, TH * .88, 38); ctx.restore(); } }
+        drawFrame(ctx, t, plan, art, days, bufs, vline);
         msg(`만드는 중… ${Math.floor(t)}초 / ${Math.round(plan.total)}초 · 화면을 켜 둔 채로 기다려 주세요`);
         requestAnimationFrame(frame);
       };
@@ -234,23 +333,18 @@
     document.removeEventListener('visibilitychange', onVis);
     rec.stop(); box.stop();
     await new Promise(r => { rec.onstop = r; });
-    try { lock && lock.release(); } catch (e) {}
     try { await ac.close(); } catch (e) {}
-    try { MusicBox.setVol(prevVol ? .32 : 0, 1); } catch (e) {}
-    if (hidden || stall > 1500) {   // 만드는 도중 화면이 꺼졌거나 그리기가 멈추면 멈춘 영상을 저장하지 않음
+    if (hidden || stall > 1500) {
       msg(`<span class="warn">만드는 도중 화면이 ${(stall / 1000).toFixed(1)}초 멈춰서 저장하지 않았습니다.${hidden ? ' (화면이 꺼졌거나 다른 앱으로 넘어갔습니다)' : ''}<br>화면을 켜 둔 채 이 화면에서 기다리시며 다시 [만들기]를 눌러 주세요.</span>`);
-      window.__trailerLast = { failed: true, stall, hidden }; return;
+      window.__trailerLast = { failed: true, way: 'recorded', stall, hidden }; return;
     }
     const ext = /mp4/.test(rec.mimeType || mime) ? 'mp4' : 'webm';
     let blob = new Blob(chunks, { type: (rec.mimeType || mime || 'video/webm').split(';')[0] });
     if (ext === 'mp4') { try { blob = new Blob([fixMp4Duration(await blob.arrayBuffer(), plan.total)], { type: 'video/mp4' }); } catch (e) { console.error(e); } }
-    const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    const fname = `반짝이_예고편_${stamp}.${ext}`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 300000);
+    const fname = stampName(ext); save(blob, fname);
     msg(`✔ 예고편을 만들었습니다: ${fname} (${(blob.size / 1048576).toFixed(1)}MB, ${Math.round(plan.total)}초)` +
-        (ext === 'mp4' ? '<br>다운로드 폴더에 저장됩니다. 카카오톡 등으로 바로 보낼 수 있습니다.' : '<br><span class="warn">이 브라우저는 mp4로 저장하지 못해 webm으로 저장했습니다. 크롬으로 열면 재생됩니다.</span>'));
-    window.__trailerLast = { fname, stall, size: blob.size, mime: blob.type, total: plan.total, photos: photos.length, voices: plan.vo.map(v => v[1]) };
+        (ext === 'mp4' ? '<br>다운로드 폴더에 저장됩니다. 카카오톡 등으로 바로 보낼 수 있습니다.' : '<br><span class="warn">이 브라우저는 mp4로 저장하지 못해 webm으로 저장했습니다. 카카오톡·아이폰에서는 재생되지 않을 수 있습니다.</span>'));
+    window.__trailerLast = { fname, way: 'recorded', stall, size: blob.size, mime: blob.type, total: plan.total, photos: nPhotos, voices: plan.vo.map(v => v[1]) };
   }
 
   const VOICE_TEXT = { p01: '안녕 {이름}아! 반가워~', c1: '이때 {이름}이는 정말 꼬마였지!', c2: '조금 더 자랐네? 키도 쑥쑥!', c3: '그리고 지금의 {이름}이!',
@@ -309,7 +403,7 @@
     if (!S.lib || !S.settings) return;
     document.getElementById('parentLayer').classList.add('hidden');   // 부모 메뉴를 닫고 예고편 창만 보이게
     document.getElementById('trailerLayer').classList.remove('hidden');
-    document.getElementById('trMsg').innerHTML = '누르실 때마다 사진을 새로 골라 조금씩 다른 영상이 만들어집니다. 영상 길이만큼(약 1분 30초) 시간이 걸립니다. 사진은 이 기기 밖으로 나가지 않습니다.';
+    document.getElementById('trMsg').innerHTML = '누르실 때마다 사진을 새로 골라 조금씩 다른 영상이 만들어집니다. 기기에 따라 1~3분쯤 걸립니다. 사진은 이 기기 밖으로 나가지 않습니다.';
   };
   document.getElementById('trClose').onclick = () => { if (busy) return; document.getElementById('trailerLayer').classList.add('hidden'); document.getElementById('parentLayer').classList.remove('hidden'); };
   document.getElementById('trGo').onclick = async () => {
