@@ -80,6 +80,7 @@
         <button id="pmVoice" class="bigbtn small">🎙 반짝이 목소리 녹음</button>
         <button id="pmManage" class="bigbtn small">🗂 사진첩 정리 (잘못 들어간 사진첩 지우기)</button>
         <button id="pmBackup" class="bigbtn small">💾 전체 백업 · 다른 기기로 옮기기</button>
+        <button id="pmTrailer" class="bigbtn small">🎞 예고편 영상 만들기 (가족에게 보내기)</button>
         <button id="pmPrologue" class="bigbtn small">✨ 처음 만남 장면 다시 보기</button>
         <button id="pmSetup" class="ghost">전체 다시 설정 (사진을 모두 새로 불러옴)</button>
         <button id="pmRestart" class="ghost">처음 화면으로</button>
@@ -148,6 +149,15 @@
       <div class="row"><button id="vdClose" class="ghost">닫기</button></div>
     </div>
   </div>
+  <!-- 예고편 영상 만들기 -->
+  <div id="trailerLayer" class="layer hidden">
+    <div class="panel wide">
+      <h2>🎞 예고편 영상 만들기</h2>
+      <canvas id="trCanvas" width="1280" height="720" style="width:100%;max-height:52vh;object-fit:contain;background:#000;border-radius:12px"></canvas>
+      <div id="trMsg" class="note"></div>
+      <div class="row"><button id="trGo" class="bigbtn small">만들기</button><button id="trClose" class="ghost">닫기</button></div>
+    </div>
+  </div>
 </div>
 
 <script src="vendor/jszip.min.js"></script>
@@ -156,5 +166,6 @@
 <script src="vendor/topojson-client.min.js"></script>
 <script src="vendor/gsap.min.js"></script>
 <script src="js/app.js"></script>
+<script src="js/trailer.js"></script>
 </body>
 </html>
