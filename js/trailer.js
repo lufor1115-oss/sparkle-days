@@ -164,7 +164,7 @@
 
   /* ---------- 만들기 ---------- */
   // v2.0: 화면 녹화가 아니라 한 장면씩 계산해 표준 mp4(H.264/AAC, 30fps 고정, 길이 정보 포함)로 직접 씁니다.
-  //       화면이 꺼지거나 태블릿이 느려도 결과는 같습니다. 이 방식이 안 되는 브라우저에서만 예전 녹화 방식을 씁니다.
+  //       화면이 꺼지거나 태블릿이 느려도 결과는 같습니다. 이 방식이 안 되는 브라우저에서는 만들지 않고 안내만 합니다(실시간 녹화 방식은 쓰지 않음).
   const VCODECS = ['avc1.4d401f', 'avc1.42001f', 'avc1.640028'];
   async function encoderSupport() {
     if (!window.VideoEncoder || !window.AudioEncoder || !window.VideoFrame || !window.AudioData || !window.Mp4Muxer || !window.OfflineAudioContext) return null;
@@ -233,7 +233,8 @@
     let lock = null; try { lock = await navigator.wakeLock.request('screen'); } catch (e) {}
     try {
       if (sup) await makeEncoded(view, msg, plan, art, days, vline, songPlan, sup, photos.length);
-      else await makeRecorded(view, msg, plan, art, days, vline, songPlan, photos.length);
+      else if (window.__trailerForceLegacy) await makeRecorded(view, msg, plan, art, days, vline, songPlan, photos.length);   // 시험용
+      else { msg('<span class="warn">이 브라우저에서는 확실한 mp4 영상을 만들 수 없어 만들지 않았습니다.<br>갤럭시탭의 크롬(최신판)으로 이 앱을 열어 다시 눌러 주세요.</span>'); window.__trailerLast = { failed: true, way: 'unsupported' }; }
     } finally {
       try { lock && lock.release(); } catch (e) {}
       try { MusicBox.setVol(prevVol ? .32 : 0, 1); } catch (e) {}
