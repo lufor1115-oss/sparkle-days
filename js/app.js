@@ -4,7 +4,7 @@
    - 이 코드에는 개인 정보가 들어 있지 않습니다.
    ============================================================= */
 'use strict';
-const VERSION = 'v2.0.0';
+const VERSION = 'v2.0.1';
 const QS = new URLSearchParams(location.search);
 const SPEED = Math.max(0.1, +QS.get('speed') || 1);   // 검사용 배속
 
@@ -641,7 +641,7 @@ const MusicBox = {
 };
 
 const Sound = {
-  ctx: null, bgm: null, voice: null,
+  ctx: null, bgm: null, voice: null, voiceSeq: 0,
   unlock() {
     try { this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)(); this.ctx.resume(); } catch (e) {}
   },
@@ -684,14 +684,19 @@ const Sound = {
   },
   async playVoice(id) { // 목소리 파일이 있으면 재생하고 끝날 때까지 기다림
     if (!S.sound || !S.lib || !S.lib.voices[id]) return false;
+    let a = null;
     try {
-      const key = S.lib.voices[id], a = new Audio(await blobUrl(key)); this.voice = a; this.duck(true);
+      // 목소리는 항상 마지막에 부른 것 하나만: 파일을 여는 사이에 다른 대사가 불리면 이 대사는 틀지 않음
+      const my = ++this.voiceSeq, key = S.lib.voices[id], url = await blobUrl(key);
+      if (my !== this.voiceSeq) return false;
+      if (this.voice) { try { this.voice.pause(); } catch (e) {} }
+      a = new Audio(url); this.voice = a; this.duck(true);
       if (key.startsWith('rec:')) { const r = (S.settings && S.settings.voiceRate) || 1.22; a.preservesPitch = false; a.mozPreservesPitch = false; a.webkitPreservesPitch = false; a.playbackRate = r; }
       await new Promise(res => { a.onended = res; a.onerror = res; a.onpause = res; a.play().catch(res); });
       return true;
-    } catch (e) { return false; } finally { this.duck(false); this.voice = null; }
+    } catch (e) { return false; } finally { if (a && this.voice === a) { this.duck(false); this.voice = null; } }
   },
-  stopVoice() { try { if (this.voice) { this.voice.pause(); } } catch (e) {} },
+  stopVoice() { this.voiceSeq++; try { if (this.voice) { this.voice.pause(); } } catch (e) {} },
   /** 목소리 파일이 없는 대사: 글자가 나올 때 '뾰로롱' 하는 반짝이 말소리 */
   blip(ch) {
     const c = this.ctx; if (!c || !S.sound || /[\s.,!?~…·]/.test(ch)) return;
@@ -1318,6 +1323,7 @@ function openZoom(list, idx, caption, { lines = RANDOM_LINES } = {}) {
   const pv = el('button', 'zoomNav left tappable', z); pv.textContent = '◀';
   const nx = el('button', 'zoomNav right tappable', z); nx.textContent = '▶';
   let i = idx;
+  let sayT = null, sayTok = 0, sinceSay = 1;
   const show = async dir => {
     stopVid();
     const k = list[i], video = isVideo(k);
@@ -1342,11 +1348,18 @@ function openZoom(list, idx, caption, { lines = RANDOM_LINES } = {}) {
     if (img) gsap.fromTo(img, { scale: 1 }, { scale: 1.08, duration: 8, ease: 'none' });
     pv.style.visibility = i > 0 ? 'visible' : 'hidden'; nx.style.visibility = i < list.length - 1 ? 'visible' : 'hidden';
     Sound.sfx('page');
-    if (!video && Math.random() < .4) { const id = lines[Math.floor(rand(0, lines.length))]; aside(id, { pose: Math.random() < .5 ? 'surprise' : 'wave', kid: id === 'r06' ? '궁금' : null }); }
+    // 한마디는 사진이 잠깐 머물렀을 때만. 빨리 넘기면 하던 말을 멈추고, 한마디 한 뒤 다음 사진은 쉼
+    clearTimeout(sayT);
+    if (sayTok && sayTok === asideToken) { asideToken++; hideBubble(); Sound.stopVoice(); }
+    sayTok = 0; sinceSay++;
+    if (!video && sinceSay >= 2 && Math.random() < .4) sayT = setTimeout(() => {
+      const id = lines[Math.floor(rand(0, lines.length))]; aside(id, { pose: Math.random() < .5 ? 'surprise' : 'wave', kid: id === 'r06' ? '궁금' : null });
+      sayTok = asideToken; sinceSay = 0;
+    }, 1200);
   };
   pv.onclick = e => { e.stopPropagation(); if (i > 0) { i--; show(-1); } };
   nx.onclick = e => { e.stopPropagation(); if (i < list.length - 1) { i++; show(1); } };
-  const shut = () => { stopVid(); gsap.to(z, { opacity: 0, duration: .25, onComplete: () => z.remove() }); Elf.setPose('point'); };
+  const shut = () => { clearTimeout(sayT); stopVid(); gsap.to(z, { opacity: 0, duration: .25, onComplete: () => z.remove() }); Elf.setPose('point'); };
   close.onclick = e => { e.stopPropagation(); shut(); };
   z.addEventListener('click', e => { if (e.target === z) shut(); });
   gsap.fromTo(z, { opacity: 0 }, { opacity: 1, duration: .25 });
